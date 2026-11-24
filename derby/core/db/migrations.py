@@ -1055,6 +1055,17 @@ def _migration_0016_extras(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (key, value))
 
 
+def _migration_0017_window_fullscreen(conn: sqlite3.Connection) -> None:
+    """Responsive-UI pass: the main window now opens maximized by
+    default, with an owner-facing "وضع ملء الشاشة" (Fullscreen) toggle
+    in Settings (and F11) to switch to true fullscreen instead.
+    """
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+        ("window_fullscreen", "0"),
+    )
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0001_initial,
     _migration_0002_menu,
@@ -1072,6 +1083,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0014_shifts_employees_payroll,
     _migration_0015_customers_credit,
     _migration_0016_extras,
+    _migration_0017_window_fullscreen,
 ]
 
 

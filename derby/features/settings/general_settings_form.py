@@ -5,7 +5,16 @@ import re
 import sqlite3
 
 from PySide2.QtCore import Signal
-from PySide2.QtWidgets import QFormLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide2.QtWidgets import (
+    QCheckBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from derby.core import audit_service
 from derby.core.db import settings_repo
@@ -23,6 +32,7 @@ _AUDITED_KEYS = (
 
 class GeneralSettingsForm(QWidget):
     saved = Signal()
+    fullscreen_toggled = Signal(bool)
 
     def __init__(self, conn: sqlite3.Connection, user: sqlite3.Row = None, parent: QWidget = None) -> None:
         super().__init__(parent)
@@ -60,6 +70,14 @@ class GeneralSettingsForm(QWidget):
         self._auto_lock_input.setRange(1, 120)
         form.addRow(ar.SETTINGS_AUTO_LOCK_LABEL, self._auto_lock_input)
 
+        # Applied immediately on toggle (and saved right away, not only
+        # on "حفظ") -- it is a display preference, not business data, so
+        # it should behave like F11: instant, no save step.
+        self._fullscreen_checkbox = QCheckBox(ar.SETTINGS_FULLSCREEN_LABEL)
+        self._fullscreen_checkbox.setToolTip(ar.SETTINGS_FULLSCREEN_HINT)
+        self._fullscreen_checkbox.toggled.connect(self._on_fullscreen_toggled)
+        form.addRow("", self._fullscreen_checkbox)
+
         self._error_label = QLabel("")
         self._error_label.setProperty("role", "error")
         self._error_label.setWordWrap(True)
@@ -76,7 +94,17 @@ class GeneralSettingsForm(QWidget):
         self._ps_min_minutes_input.setValue(int(values["ps_min_minutes"]))
         self._rounding_step_input.setValue(int(values["rounding_step_egp"]))
         self._auto_lock_input.setValue(int(values["auto_lock_minutes"]))
+        # Blocked so re-reading the saved value here (e.g. after an F11
+        # toggle elsewhere) does not re-emit fullscreen_toggled and loop
+        # back into MainWindow.apply_window_mode() a second time.
+        self._fullscreen_checkbox.blockSignals(True)
+        self._fullscreen_checkbox.setChecked(values.get("window_fullscreen") == "1")
+        self._fullscreen_checkbox.blockSignals(False)
         self._error_label.setText("")
+
+    def _on_fullscreen_toggled(self, checked: bool) -> None:
+        settings_repo.set_value(self._conn, "window_fullscreen", "1" if checked else "0")
+        self.fullscreen_toggled.emit(checked)
 
     def _on_save(self) -> None:
         close_time_text = self._close_time_input.text().strip()

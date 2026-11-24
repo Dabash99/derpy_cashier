@@ -11,6 +11,7 @@ import sqlite3
 from pathlib import Path
 from typing import Optional
 
+from PySide2.QtCore import QSize
 from PySide2.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -24,6 +25,7 @@ from PySide2.QtWidgets import (
 from derby.core import audit_service
 from derby.core.db import backup_log_repo, settings_repo
 from derby.core.i18n import ar
+from derby.core.theme.scale import size_dialog
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo
 from derby.features.closing import backup_service
@@ -47,7 +49,7 @@ class BackupsListDialog(QDialog):
         self._user = user
         self._rows_by_index = []
         self.setWindowTitle(ar.BACKUPS_LIST_TITLE)
-        self.resize(760, 480)
+        size_dialog(self, 0.6, 0.65, QSize(640, 420))
         self._build_ui()
         self.reload()
 

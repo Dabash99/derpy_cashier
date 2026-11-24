@@ -7,9 +7,11 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from PySide2.QtCore import QSize
 from PySide2.QtWidgets import QDialog, QFormLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
 
 from derby.core.i18n import ar
+from derby.core.theme.scale import size_dialog
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo
 from derby.features.audit.action_labels import label_for_action
 
@@ -24,7 +26,7 @@ class AuditDetailDialog(QDialog):
     def __init__(self, entry: sqlite3.Row, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(ar.AUDIT_LOG_DETAIL_TITLE)
-        self.resize(480, 420)
+        size_dialog(self, 0.4, 0.55, QSize(420, 360))
         layout = QVBoxLayout(self)
         form = QFormLayout()
         layout.addLayout(form)

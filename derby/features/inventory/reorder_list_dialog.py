@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import sqlite3
 
+from PySide2.QtCore import QSize
 from PySide2.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QTableWidget, QVBoxLayout
 
 from derby.core.db import settings_repo
 from derby.core.i18n import ar
+from derby.core.theme.scale import size_dialog
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.features.inventory import reorder_service
 
@@ -16,7 +18,7 @@ class ReorderListDialog(QDialog):
         super().__init__(parent)
         self._conn = conn
         self.setWindowTitle(ar.REORDER_LIST_TITLE)
-        self.resize(640, 440)
+        size_dialog(self, 0.5, 0.55, QSize(560, 380))
         layout = QVBoxLayout(self)
 
         self._table = QTableWidget(0, 5)

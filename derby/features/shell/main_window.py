@@ -7,8 +7,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from PySide2.QtCore import Signal
-from PySide2.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PySide2.QtCore import Qt, Signal
+from PySide2.QtGui import QKeySequence
+from PySide2.QtWidgets import QHBoxLayout, QMainWindow, QShortcut, QStackedWidget, QVBoxLayout, QWidget
 
 from derby.core.db import settings_repo
 from derby.core.i18n import ar
@@ -49,6 +50,11 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(ar.APP_TITLE)
+        # A floor, not a fixed size -- the window itself always opens
+        # maximized/fullscreen (see apply_window_mode()); this just keeps
+        # it from becoming unusably small if it is ever un-maximized and
+        # dragged small (and matches the settings tab bar's own minimum
+        # width, see tests/test_tab_bar_and_titles.py).
         self.setMinimumSize(1024, 680)
         self._conn = conn
         self._user = user
@@ -90,6 +96,12 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(central)
         self._navigate_to_default()
+
+        settings_widget = self._screens.get("settings")
+        if settings_widget is not None:
+            settings_widget._general_form.fullscreen_toggled.connect(self._on_fullscreen_setting_changed)
+
+        QShortcut(QKeySequence(Qt.Key_F11), self, activated=self._toggle_fullscreen)
 
         self._idle_timer.idle_timeout.connect(self._on_lock_requested)
         self._idle_timer.set_timeout_minutes(int(settings_repo.get(conn, "auto_lock_minutes", "10")))
@@ -211,3 +223,26 @@ class MainWindow(QMainWindow):
     def _on_lock_requested(self) -> None:
         self._idle_timer.stop()
         self.lock_requested.emit()
+
+    # --- window mode (maximized vs. true fullscreen) --------------------
+
+    def apply_window_mode(self) -> None:
+        """Opens (or re-applies) the main window at full screen size,
+        never a fixed pixel size -- showFullScreen() if the owner turned
+        on "وضع ملء الشاشة" in Settings, showMaximized() otherwise."""
+        fullscreen = settings_repo.get(self._conn, "window_fullscreen", "0") == "1"
+        if fullscreen:
+            self.showFullScreen()
+        else:
+            self.showMaximized()
+
+    def _toggle_fullscreen(self) -> None:
+        fullscreen = settings_repo.get(self._conn, "window_fullscreen", "0") == "1"
+        settings_repo.set_value(self._conn, "window_fullscreen", "0" if fullscreen else "1")
+        self.apply_window_mode()
+        settings_widget = self._screens.get("settings")
+        if settings_widget is not None:
+            settings_widget._general_form.reload()
+
+    def _on_fullscreen_setting_changed(self, _fullscreen: bool) -> None:
+        self.apply_window_mode()

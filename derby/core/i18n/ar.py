@@ -81,6 +81,8 @@ SETTINGS_CLOSE_TIME_LABEL = "وقت إغلاق اليوم التجاري"
 SETTINGS_PS_MIN_MINUTES_LABEL = "أقل مدة محسوبة للبلاي ستيشن (دقيقة)"
 SETTINGS_ROUNDING_STEP_LABEL = "تقريب السعر لأقرب (جنيه)"
 SETTINGS_AUTO_LOCK_LABEL = "القفل التلقائي بعد (دقيقة)"
+SETTINGS_FULLSCREEN_LABEL = "وضع ملء الشاشة (Fullscreen)"
+SETTINGS_FULLSCREEN_HINT = "يمكن أيضًا التبديل بالضغط على F11"
 SETTINGS_ERROR_INVALID_NUMBER = "من فضلك اكتب رقمًا صحيحًا"
 SETTINGS_ERROR_INVALID_TIME = "من فضلك اكتب وقتًا صحيحًا بصيغة س:د"
 

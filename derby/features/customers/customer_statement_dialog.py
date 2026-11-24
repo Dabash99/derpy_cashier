@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import sqlite3
 
+from PySide2.QtCore import QSize
 from PySide2.QtWidgets import QDialog, QTableWidget, QVBoxLayout
 
 from derby.core.db import customer_ledger_repo, customers_repo
 from derby.core.i18n import ar
+from derby.core.theme.scale import size_dialog
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.money import format_egp
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo
@@ -26,7 +28,7 @@ class CustomerStatementDialog(QDialog):
         self._customer_id = customer_id
         customer = customers_repo.get_customer(conn, customer_id)
         self.setWindowTitle(ar.CUSTOMERS_STATEMENT_TITLE.format(name=customer["name"] if customer else ""))
-        self.resize(560, 420)
+        size_dialog(self, 0.45, 0.55, QSize(460, 360))
         layout = QVBoxLayout(self)
         self._table = QTableWidget(0, 4)
         self._table.setHorizontalHeaderLabels(

@@ -12,7 +12,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-from PySide2.QtCore import QEventLoop, Qt, QTimer
+from PySide2.QtCore import QEventLoop, QSize, Qt, QTimer
 from PySide2.QtGui import QFont, QIcon
 from PySide2.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QStackedWidget, QVBoxLayout
 
@@ -23,6 +23,7 @@ from derby.core.db.migrations import run_pending_migrations
 from derby.core.i18n import ar
 from derby.core.theme import icons
 from derby.core.theme.fonts import CAIRO_FAMILY, load_bundled_fonts
+from derby.core.theme.scale import size_dialog
 from derby.core.theme.stylesheet import build_stylesheet
 from derby.core.utils import error_log, platform_info
 from derby.core.utils.paths import app_data_dir, database_path, default_backup_dir
@@ -60,7 +61,7 @@ class AppController:
 
         self._auth_stack = QStackedWidget()
         self._auth_stack.setWindowTitle(ar.APP_TITLE)
-        self._auth_stack.resize(420, 640)
+        size_dialog(self._auth_stack, 0.3, 0.85, QSize(380, 560))
 
         self._login_screen = LoginScreen(conn)
         self._login_screen.login_succeeded.connect(self._on_login_succeeded)
@@ -89,9 +90,8 @@ class AppController:
     def _on_login_succeeded(self, user) -> None:
         self._main_window = MainWindow(self._conn, user, self._idle_timer, self._db_path)
         self._main_window.lock_requested.connect(self._on_lock_requested)
-        self._main_window.resize(1100, 700)
         self._auth_stack.hide()
-        self._main_window.show()
+        self._main_window.apply_window_mode()
 
         if user["role"] == users_repo.ROLE_OWNER:
             today = expenses_service.today_business_date(self._conn)
@@ -241,6 +241,7 @@ def main() -> int:
     platform_info.set_windows_app_user_model_id("Derby.Cafe.POS")
 
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setLayoutDirection(Qt.RightToLeft)
     app.setApplicationName("Derby")

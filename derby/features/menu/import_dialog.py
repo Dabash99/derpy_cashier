@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path
 from typing import Optional
 
-from PySide2.QtCore import QThread, Signal
+from PySide2.QtCore import QSize, QThread, Signal
 from PySide2.QtWidgets import (
     QComboBox,
     QDialog,
@@ -25,6 +25,7 @@ from PySide2.QtWidgets import (
 from derby.core.db import audit_repo
 from derby.core.db.connection import connect
 from derby.core.i18n import ar
+from derby.core.theme.scale import size_dialog
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.money import piasters_to_plain_text
 from derby.features.menu.csv_importer import (
@@ -92,7 +93,7 @@ class ImportDialog(QDialog):
         self._worker: Optional[ImportWorker] = None
 
         self.setWindowTitle(ar.MENU_CSV_IMPORT_TITLE)
-        self.resize(700, 500)
+        size_dialog(self, 0.55, 0.6, QSize(620, 440))
         self._build_ui()
 
     def _build_ui(self) -> None:
