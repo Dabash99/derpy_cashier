@@ -14,7 +14,8 @@
 |---|---|---|---|
 | `derby/app.py:AppController.__init__` (`_scheduler_timer`) | 30,000 ms (`SCHEDULER_INTERVAL_MS`) | على مستوى التطبيق كله، يعمل طوال عمر التطبيق | يستدعي `_on_scheduler_tick` ← يُشغِّل عمليات الإغلاق المستحقة (`_run_closing(trigger="auto")`) والنسخة الاحتياطية الإضافية الاختيارية كل N ساعة (`_maybe_run_auto_hours_backup`). |
 | `derby/app.py:AppController._on_about_to_quit` (`timeout_timer`) | 15,000 ms، تشغيل لمرة واحدة (`EXIT_BACKUP_TIMEOUT_MS`) | `app.aboutToQuit` | يحدّ من المدة التي سينتظرها التطبيق لنسخة احتياطية عند الخروج قبل أن يُغلق في كل الأحوال. |
-| `derby/app.py:AppController.__init__` (`_prepaid_timer`) | 1,000 ms (`PREPAID_SCHEDULER_INTERVAL_MS`) | يبدأ/يتوقف حسب كون `_prepaid_cache` غير فارغة (لا تتحدَّث إلا عند `bus.changed`/الإقلاع، لا تُستعلَم أبدًا في النبضة) | يستدعي `_on_prepaid_tick` ← حسابات خالصة (`pricing.remaining_and_overtime_seconds`) على القائمة المؤقتة (cache) لعدّادات الدفع المقدم لبلايستيشن الجارية؛ يُشغِّل صوت التنبيه المسبق/المنبّه ويُحدِّث `PrepaidAlarmBanner` أعلى النافذة — انظر [مُجدوِل منبّه الدفع المقدم لبلايستيشن](#مُجدوِل-منبّه-الدفع-المقدم-لبلايستيشن--derbyapppyappcontroller) أدناه. |
+| `derby/app.py:AppController.__init__` (`_prepaid_timer`) | 1,000 ms (`PREPAID_SCHEDULER_INTERVAL_MS`) | يبدأ/يتوقف حسب كون `_prepaid_cache` غير فارغة (لا تتحدَّث إلا عند `bus.changed`/الإقلاع، لا تُستعلَم أبدًا في النبضة) | يستدعي `_on_prepaid_tick` ← حسابات خالصة (`pricing.remaining_and_overtime_seconds`) على القائمة المؤقتة (cache) لعدّادات الدفع المقدم لبلايستيشن الجارية؛ يُشغِّل صوت التنبيه المسبق (نغمة نظام قصيرة) أو، عند الانتهاء، ملف صوت المنبّه الذي اختاره المالك بمستوى الصوت الذي اختاره (`ps_alarm_sound.play_alarm`، تشغيل حقيقي عبر Windows MCI — انظر أدناه)، مُكرَّرًا كل `ps_alarm_repeat_seconds` حتى يُؤكَّد، ويُحدِّث `PrepaidAlarmBanner` أعلى النافذة — انظر [مُجدوِل منبّه الدفع المقدم لبلايستيشن](#مُجدوِل-منبّه-الدفع-المقدم-لبلايستيشن--derbyapppyappcontroller) أدناه. |
+| `derby/features/playstation/ps_alarm_sound.py` (`_poll_timer`) | 300 ms (`_POLL_INTERVAL_MS`) | يبدأ كلما بدأ تشغيل صوت عبر MCI؛ يتوقف حالما ينتهي ذلك الصوت من نفسه أو يُوقَف صريحًا | يستدعي `_poll_active_alias` ← يرسل استعلام MCI من نوع `status ... mode` (أبدًا انتظارًا معطِّلًا) للكشف عن انتهاء صوت المنبّه/التجربة الجاري تشغيله، بحيث يمكن إغلاق "الاسم المستعار" (alias) الخاص به في MCI وتحرير الجهاز؛ وهذا ما يجعل `play_alarm`/زر "تجربة الصوت" في الإعدادات غير معطِّلَين (non-blocking) رغم أن أمر `play` في MCI نفسه غير متزامن. |
 | `derby/core/events.py:_DataEventBus` (`_timer`) | 200 ms، تشغيل لمرة واحدة (`_DEBOUNCE_MS`) | أي استدعاء لـ `bus.notify()` | يُؤجِّل مجموعات من إشعارات تغيّر البيانات في إصدار واحد لإشارة `changed`. |
 | `derby/features/shell/idle_filter.py:IdleTimer` (`_check_timer`) | 1,000 ms | مرشِّح أحداث على مستوى التطبيق لا يرى أي نشاط فأرة/لوحة مفاتيح/لمس | يَعُدّ ثواني الخمول المنقضية؛ وحالما يصبح `elapsed >= timeout_minutes * 60`، يتوقّف عن نفسه ويبعث `idle_timeout` (قفل تلقائي). |
 | `derby/features/auth/login_screen.py:LoginScreen` (`_lock_timer`) | 1,000 ms، يبدأ فقط عند تفعيل الحظر | محاولة PIN فاشلة تُفعِّل الحظر | يستدعي `_refresh_lock_state` كل ثانية لعدّ تنازلي لرسالة حظر PIN وإعادة تفعيل زر تسجيل الدخول عند انتهاء الحظر. |
@@ -68,14 +69,18 @@
   — تعمل مرة واحدة عند `AppController.__init__` ومرة أخرى في كل مرة
   تنبعث فيها `bus.changed` (أي كتابة طلب/جلسة/دفع مقدم تم تثبيتها
   (commit) للتو في أي مكان)، **أبدًا** في نبضة المؤقت الخاصة كل ثانية.
-  نفس الاستدعاء يأخذ أيضًا لقطة من الإعدادات الثلاثة المتعلقة بالمنبّه
+  نفس الاستدعاء يأخذ أيضًا لقطة من الإعدادات الخمسة المتعلقة بالمنبّه
   (`ps_alarm_sound_enabled`، `ps_prewarn_minutes`،
-  `ps_alarm_repeat_seconds` — انظر `10-settings.md`) في خصائص بسيطة
-  على الكائن، فلا يسري تغيير إعداد إلا عند التحديث التالي (كتابة في
-  بلايستيشن، أو استدعاء `bus.notify()` الصريح من
-  `GeneralSettingsForm._on_save` عند تغيُّر أحد تلك المفاتيح الثلاثة،
-  أو إعادة تشغيل التطبيق) — وهذا توازن مقبول من أجل "صفر قراءات
-  `settings_repo` في كل نبضة".
+  `ps_alarm_repeat_seconds`، `ps_alarm_sound`، `ps_alarm_volume` —
+  انظر `10-settings.md`) في خصائص بسيطة على الكائن — ويُحلّ
+  `ps_alarm_sound` هناك أيضًا إلى `Path` فعلي عبر
+  `ps_alarm_catalog.resolve_sound_path` (مع احتياطي
+  `default_sound_key()` إن كان الإعداد فاضيًا)، بحيث لا تحتاج النبضة
+  نفسها إلى لمس وحدة الكتالوج (catalog) أبدًا أيضًا — فلا يسري تغيير
+  إعداد إلا عند التحديث التالي (كتابة في بلايستيشن، أو استدعاء
+  `bus.notify()` الصريح من `GeneralSettingsForm._on_save` عند تغيُّر
+  أحد تلك المفاتيح الخمسة، أو إعادة تشغيل التطبيق) — وهذا توازن مقبول
+  من أجل "صفر قراءات `settings_repo` في كل نبضة".
 - **المؤقت نفسه لا يعمل إلا طالما هناك ما يجب مراقبته**:
   `_refresh_prepaid_cache` تُشغِّل `_prepaid_timer` لحظة أن تصبح
   القائمة المؤقتة غير فارغة وتوقفه لحظة أن تصبح فارغة مجددًا — نفس
@@ -87,13 +92,35 @@
   `started_at`/`planned_minutes` لكل مُدخَل، ولا *تكتب* في قاعدة
   البيانات إلا في أول مرة يتجاوز فيها عدّاد معيَّن عتبة التنبيه
   المسبق (`ps_service.mark_prepaid_prewarned`، تحديث صف واحد) — وفي
-  غير ذلك تُشغِّل فقط صوتًا
-  (`ps_alarm_sound.play_prewarn`/`play_alarm`، من مكتبة `winsound`
-  القياسية، مُغلَّفة بـ try/except) وتستدعي `_update_prepaid_banner`
-  لدفع قائمة الأجهزة المنبِّهة حاليًا إلى عنصر `PrepaidAlarmBanner` في
+  غير ذلك تُشغِّل فقط صوتًا وتستدعي `_update_prepaid_banner` لدفع
+  قائمة الأجهزة المنبِّهة حاليًا إلى عنصر `PrepaidAlarmBanner` في
   النافذة الرئيسية (استدعاء دالة عادي على مرجع عنصر واجهة، لا إشارة
   Qt) وإلى حالة الومض لكل بطاقة جهاز بلايستيشن عبر مؤقت
-  `PlaystationScreen` الخاص به أعلاه.
+  `PlaystationScreen` الخاص به أعلاه. **الصوت نفسه**
+  (`derby/features/playstation/ps_alarm_sound.py`) لم يعد مجرد
+  `winsound.MessageBeep` بسيط لمنبّه الانتهاء — التنبيه المسبق
+  (`play_prewarn()`) لا يزال كذلك، عمدًا قصيرًا وغير مزعج
+  (`winsound.MessageBeep(MB_ICONASTERISK)` بسيط، مع احتياطي
+  `QApplication.beep()`)، لكن منبّه الانتهاء المتكرر
+  (`play_alarm(sound_path, volume_percent)`، يُستدعى مرة واحدة لكل
+  نبضة حيث `overtime_seconds % repeat_seconds == 0` والعدّاد لم يُؤكَّد
+  بعد) يُشغِّل ملف الصوت الذي اختاره المالك عبر **Windows MCI**
+  (`winmm.dll` بواسطة `ctypes`، `mciSendStringW`) بمستوى الصوت الذي
+  اختاره المالك (مقياس MCI الخاص من 0 إلى 1000، محوَّل من إعداد 0 إلى
+  100) — أمر `play` في MCI نفسه غير متزامن (لا يُعطِّل هذه النبضة
+  أبدًا)، ومؤقت `QTimer` قصير كل 300 ms (`_poll_timer`، له صفه الخاص في
+  الجدول الملخَّص أعلاه) يستقصي انتهاء الصوت من نفسه بحيث يمكن إغلاق
+  "الاسم المستعار" (alias) الخاص به في MCI. وإذا كانت MCI غير متاحة أو
+  فشلت في فتح/تشغيل الملف، يتدرّج الأمر إلى الصوت الافتراضي المرفق عبر
+  MCI، ثم إلى `winsound.PlaySound` (WAV فقط — يُتجاوَز مباشرة أي ملف
+  مختار/افتراضي ليس WAV عند هذه الخطوة)، ثم إلى `QApplication.beep()`
+  بسيط — كل خطوة تُسجَّل عبر `error_log` عند الفشل، ولا تُرفَع أبدًا،
+  بحيث لا يمكن لجهاز صوت مفقود/معطوب أن يُسقِط التطبيق أو يُجمِّد هذه
+  النبضة. يُستدعى `ps_alarm_sound.stop()` (يُغلق أي اسم مستعار نشط في
+  MCI ويوقف `_poll_timer`) كلما أكَّد المالك/الكاشير، أو أوقف، أو مدَّد،
+  أو حوَّل العدّاد المقدم الجاري (معالِجات الإجراءات الأربعة في
+  `PrepaidAlarmBanner`)، وعند ضغط المالك على "إيقاف" في الإعدادات، وعند
+  `app.aboutToQuit`.
 
 ### الخمول/القفل التلقائي — `derby/features/shell/idle_filter.py:IdleTimer`
 

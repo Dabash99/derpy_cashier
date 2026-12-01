@@ -349,11 +349,47 @@ docstring الوحدة وفعلي SQL/التجميع:
   (بلا أي مكتبة PDF خارجية)، مع ترقيم صفحات يدوي وتذييل "صفحة X من Y"
   على كل صفحة.
 
-تُشغِّل `ExportPanel` (مشتركة بين شاشات Reports/Expenses/Sales Log)
-الثلاثة جميعًا عبر `ExportWorker` (مجرَّد `QThread` ينفِّذ دالة التصدير
-ويبعث `finished_ok`/`finished_error`)، وتضبط موقع الحفظ الافتراضي على
-`default_export_dir()` (`Documents\Derby\Exports`)، وتُظهر زر "افتح
-المجلد" بعد تصدير ناجح.
+تُشغِّل `ExportPanel` (مشتركة بين شاشات Reports/Expenses/Inventory/
+Drawer/سجل العمليات/الرواتب) تصدير CSV/XLSX عبر `ExportWorker` (مجرَّد
+`QThread`)، وتضبط موقع الحفظ الافتراضي على `default_export_dir()`
+(`Documents\Derby\Exports`)، وتُظهر زر "افتح المجلد" بعد تصدير ناجح.
+
+**أمان الخيوط (thread safety) (أُصلح بالـ commit `cabb911`، "Fix
+cross-thread SQLite crash on report/expense/inventory/drawer export").**
+لا يزال CSV و XLSX يعملان على خيط `ExportWorker` الخلفي (`QThread`)،
+لكن إغلاقات (closures) `csv_fn`/`xlsx_fn` الخاصة بهما يجب الآن ألا تلمس
+إلا بيانات بايثون عادية في الذاكرة، أبدًا اتصال `sqlite3` الخاص
+بالشاشة مباشرة — فاتصالات `sqlite3` لا يمكن استخدامها إلا من الخيط
+الذي أنشأها، وكانت إغلاقات عدة شاشات (المصروفات، مخزون/مشتريات
+المخزون، الدرج) تخرق هذه القاعدة سابقًا باستعلام `self._conn` مباشرة
+من خيط العامل، فتُثير "SQLite objects created in a thread can only be
+used in that thread" لحظة ضغط المالك على تصدير CSV/Excel. الإصلاح:
+أصبح معامل `before_export_fn` في `ExportPanel.set_exporters` يقوم
+بالجلب المسبق (prefetch) **على الخيط الرئيسي** مباشرة قبل بدء العامل —
+نفس النمط الذي تستخدمه `audit_log_screen.py` بالفعل — ولا يزال
+`reports_screen.py: self._report` يُجلَب عند `reload()` وليس داخل
+`_export_csv`، كما كان دائمًا.
+
+**تصدير PDF يعمل على خيط الواجهة بدلًا من ذلك، بشكل متزامن** — لا على
+`ExportWorker` مطلقًا. تستدعي `ExportPanel._export_pdf_on_gui_thread`
+(`export_panel.py`) الدالة `export_fn(path)` مباشرة من معالِج النقر،
+بعد تعطيل أزرار التصدير واستدعاء `QApplication.processEvents()` مرة
+واحدة بحيث يُرسَم ملصق الحالة "جارٍ التصدير..." فعليًا قبل تشغيل
+العرض (المحجوب لكنه أقل من ثانية عادةً). السبب هو سياسة أمان الخيوط
+الخاصة بـ PySide2 5.15.2 نفسها، لا تعارض على `self._conn`:
+`QTextDocument`/`QPdfWriter`/`QFont` هي أصناف Qt الخاصة بالواجهة التي
+لا يوثّق PySide2 أمان استدعائها خارج خيط الواجهة (يذكر توثيق الوحدة
+البرمجية في `export_panel.py` محرّك تخطيط `QTextDocument` وقاعدة بيانات
+الخطوط بالتحديد)، فعلى عكس CSV/XLSX، كان تصدير PDF يمثّل دائمًا خطرًا
+كامنًا خارج الخيط الرئيسي حتى لو لم يكن يلمس `self._conn` بشكل متزامن
+مع خيط الواجهة عمليًا من قبل.
+
+**تقرير أخطاء أكثر وضوحًا**. يعرض كلا المساران الآن `ar.EXPORT_FAILED`
+— نصًا عربيًا بسيطًا ونهائيًا، أبدًا نص الاستثناء الخام (غالبًا
+بالإنجليزية) الذي كان ملصق الحالة يُدرجه سابقًا — بينما يُسجَّل
+الاستثناء/التتبّع (traceback) الفعلي عبر
+`derby.core.utils.error_log.log_exception` للتشخيص اللاحق، لا لعرضه
+على الكاشير/المالك.
 
 **فتح المجلد محلي فقط**: تستدعي `export_panel.py:_on_open_folder()`
 فقط `os.startfile(str(self._last_folder))` على مسار محلي في نظام

@@ -44,9 +44,11 @@ and are only described by name here.
 ## General settings tab
 
 `GeneralSettingsForm` (`derby/features/settings/general_settings_form.py`)
-is a `QFormLayout` of eight fields plus one instant toggle. All eight
-form fields share one "حفظ" button; the fullscreen checkbox saves
-immediately on toggle, independent of that button.
+is a `QFormLayout` of ten fields plus one instant toggle (plus two
+non-setting "تجربة الصوت"/"إيقاف" buttons that act immediately and save
+nothing — see below). All ten form fields share one "حفظ" button; the
+fullscreen checkbox saves immediately on toggle, independent of that
+button.
 
 | Field (label) | Settings key | Control | Range/format | Default |
 |---|---|---|---|---|
@@ -57,37 +59,79 @@ immediately on toggle, independent of that button.
 | `SETTINGS_PS_ALARM_SOUND_LABEL` | `ps_alarm_sound_enabled` | `QCheckBox` (PlayStation prepaid-time alarm sound, Part D) | `"1"`/`"0"` | `"1"` |
 | `SETTINGS_PS_PREWARN_MINUTES_LABEL` | `ps_prewarn_minutes` | `QSpinBox` | 0–60 (`0` disables the pre-warning) | `"5"` |
 | `SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL` | `ps_alarm_repeat_seconds` | `QSpinBox` | 3–120 | `"10"` |
+| `SETTINGS_PS_ALARM_SOUND_FILE_LABEL` | `ps_alarm_sound` | `QComboBox` (see [Prepaid alarm sound file](#prepaid-alarm-sound-file) below) | one of `ps_alarm_catalog.list_all_sounds()`'s keys, or `""` | `""` (resolved to `ps_alarm_catalog.default_sound_key()` at the point of use) |
+| `SETTINGS_PS_ALARM_VOLUME_LABEL` | `ps_alarm_volume` | `QSpinBox` | 0–100 | `"100"` |
 | `SETTINGS_AUTO_LOCK_LABEL` | `auto_lock_minutes` | `QSpinBox` | 1–120 | `"10"` |
 | `SETTINGS_FULLSCREEN_LABEL` | `window_fullscreen` | `QCheckBox`, saved+emitted on toggle, **not** gated by the save button | `"1"`/`"0"` | not in `DEFAULTS`; read as `"0"` via `.get(...) == "1"` fallback |
 
-All eight non-instant fields — including the three new PlayStation
-prepaid-alarm ones — are **owner-only**, same as every other field on
-this tab: the whole `SettingsScreen` (and therefore every tab on it) is
-reachable only via `permissions.can_access_settings` (owner-only — see
+All ten non-instant fields — including the five PlayStation
+prepaid-alarm ones (`ps_alarm_sound_enabled`, `ps_prewarn_minutes`,
+`ps_alarm_repeat_seconds`, `ps_alarm_sound`, `ps_alarm_volume`) — are
+**owner-only**, same as every other field on this tab: the whole
+`SettingsScreen` (and therefore every tab on it) is reachable only via
+`permissions.can_access_settings` (owner-only — see
 [Settings screen layout](#settings-screen-layout) above and
 `02-users-permissions.md`); there is no separate, finer-grained
-permission check for these three fields specifically.
+permission check for these fields specifically.
 
-`_on_save` (`general_settings_form.py:127-159`):
+`_on_save` (`general_settings_form.py:202-236`):
 1. Validates `business_close_time` against `_CLOSE_TIME_PATTERN`; on
    failure shows `ar.SETTINGS_ERROR_INVALID_TIME` and saves nothing.
-2. Snapshots `settings_repo.get_all` as `before`, writes all eight keys
+2. Snapshots `settings_repo.get_all` as `before`, writes all ten keys
    via `settings_repo.set_value`, re-reads as `after`.
-3. Diffs only the eight keys in `_AUDITED_KEYS` (`general_settings_form.py:25-34`
+3. Diffs only the ten keys in `_AUDITED_KEYS` (`general_settings_form.py:25-36`
    — `cafe_name`, `business_close_time`, `ps_min_minutes`,
    `rounding_step_egp`, `auto_lock_minutes`, `ps_alarm_sound_enabled`,
-   `ps_prewarn_minutes`, `ps_alarm_repeat_seconds`; **not**
-   `window_fullscreen`, which is audited nowhere) and, if any changed,
-   calls `audit_service.log(conn, "settings_changed", user=user,
-   entity_type="settings", details=changed)` with before/after pairs.
-4. If any of the three PlayStation prepaid-alarm keys changed, also
-   calls `bus.notify()` directly (`general_settings_form.py:151-156`) —
-   `AppController`'s prepaid scheduler (`app.py`) only re-reads
-   `ps_alarm_sound_enabled`/`ps_prewarn_minutes`/`ps_alarm_repeat_seconds`
-   on `bus.changed`/startup, never on its own per-second tick (see
+   `ps_prewarn_minutes`, `ps_alarm_repeat_seconds`, `ps_alarm_sound`,
+   `ps_alarm_volume`; **not** `window_fullscreen`, which is audited
+   nowhere) and, if any changed, calls `audit_service.log(conn,
+   "settings_changed", user=user, entity_type="settings",
+   details=changed)` with before/after pairs.
+4. If any key starting with `ps_alarm_` or equal to `ps_prewarn_minutes`
+   changed, also calls `bus.notify()` directly
+   (`general_settings_form.py:228-233`) — `AppController`'s prepaid
+   scheduler (`app.py`) only re-reads these five keys on `bus.changed`/
+   startup, never on its own per-second tick (see
    `13-background-timers.md`), so this nudges it immediately rather than
    waiting for the next unrelated PlayStation write.
 5. Emits `saved` (which also triggers `UpdateCheckPanel.reload`).
+
+#### Prepaid alarm sound file
+
+`ps_alarm_sound` and `ps_alarm_volume` (migration 0021) replace what
+used to be a plain `winsound.MessageBeep` for the PlayStation prepaid
+expiry alarm with a real, owner-chosen sound file played through
+Windows MCI — see `derby/features/playstation/ps_alarm_sound.py` and
+`13-background-timers.md`'s prepaid alarm scheduler section for the
+playback mechanics. On this tab:
+
+- The `QComboBox` (`_ps_alarm_sound_combo`) lists every sound
+  `ps_alarm_catalog.list_all_sounds()` finds — the files bundled under
+  `assets/alarm/` plus any the owner has already imported — by display
+  name, each item's data being its stable catalog `key`, followed by one
+  extra entry, `ar.SETTINGS_PS_ALARM_SOUND_BROWSE_OPTION` ("تصفّح...").
+- Picking "تصفّح..." opens a native `QFileDialog.getOpenFileName`
+  (`ps_alarm_catalog.FILE_DIALOG_FILTER`); on a chosen file,
+  `ps_alarm_catalog.import_custom_sound(file_path)` **copies it into
+  `%APPDATA%\Derby\alarms`** (so it survives the original file/USB stick
+  disappearing) and the combo reloads with the new file selected; an
+  `OSError` during the copy shows `ar.SETTINGS_PS_ALARM_SOUND_IMPORT_ERROR`
+  and reverts the selection instead of saving a broken reference.
+- `ps_alarm_volume` (0–100, `QSpinBox`) is MCI's own volume scale,
+  applied via its `setaudio ... volume to ...` command — the hint label
+  below it, `ar.SETTINGS_PS_ALARM_VOLUME_HINT`, tells the owner that
+  **Windows' own system volume on the machine also affects how loud the
+  alarm actually sounds** (this setting does not override or bypass it).
+- "تجربة الصوت" (`SETTINGS_PS_ALARM_TEST_SOUND_BUTTON`) calls
+  `ps_alarm_sound.play_alarm(...)` with the currently-selected (not yet
+  necessarily saved) sound and volume — lets the owner hear a choice
+  before committing it with "حفظ".
+- "إيقاف" (`SETTINGS_PS_ALARM_STOP_SOUND_BUTTON`) calls
+  `ps_alarm_sound.stop()` — stops whatever is currently playing,
+  identical to the stop called when a running prepaid alarm is
+  acknowledged/stopped/extended/converted or the app quits.
+- Neither test/stop button writes to `settings_repo` or requires
+  pressing "حفظ" — they only drive the live playback module directly.
 
 `whatsapp_number` and the two backup folders were deliberately **not**
 put on this tab — the module docstring/comment explains they live on the
@@ -118,16 +162,22 @@ Where each general-tab setting is actually read elsewhere in the app
   CLAUDE.md's PlayStation pricing rule), read in
   `playstation/ps_service.py:33` (multiplied by 100 to piasters).
 - **`ps_alarm_sound_enabled`** / **`ps_prewarn_minutes`** /
-  **`ps_alarm_repeat_seconds`** — all three are read together, only by
+  **`ps_alarm_repeat_seconds`** / **`ps_alarm_sound`** /
+  **`ps_alarm_volume`** — all five are read together, only by
   `app.py`'s `AppController._refresh_prepaid_cache`
   (`app.py:209-227`), which caches them for its 1-second prepaid-alarm
   scheduler so that scheduler's own tick never re-reads `settings_repo`
   (see `04-playstation.md`'s Prepaid time section and
-  `13-background-timers.md`). The cache (and therefore these three
-  values as seen by the running scheduler) only refreshes on
-  `bus.changed`/app startup — `_on_save`'s explicit `bus.notify()` for
-  these three keys (see above) is what makes a saved change take effect
-  immediately rather than on the next unrelated PlayStation write.
+  `13-background-timers.md`). `ps_alarm_sound` is resolved to an actual
+  file path there too (`ps_alarm_catalog.resolve_sound_path`, falling
+  back to `default_sound_key()` if empty), so the tick itself only ever
+  handles a plain `Path`/`int`, never the settings key. The cache (and
+  therefore these five values as seen by the running scheduler) only
+  refreshes on `bus.changed`/app startup — `_on_save`'s explicit
+  `bus.notify()` for any key starting with `ps_alarm_` or
+  `ps_prewarn_minutes` (see above) is what makes a saved change take
+  effect immediately rather than on the next unrelated PlayStation
+  write.
 - **`auto_lock_minutes`** — idle-lock timeout, read once at shell startup
   into `self._idle_timer.set_timeout_minutes(...)`
   (`shell/main_window.py:107`) — changing it on the Settings screen does
@@ -261,6 +311,8 @@ re-read for this document, or not exposed in the UI at all).
 | `ps_alarm_sound_enabled` | `"1"` | General tab | `app.py:220` (`AppController._refresh_prepaid_cache`) — see [General settings tab](#general-settings-tab) |
 | `ps_prewarn_minutes` | `"5"` | General tab | `app.py:221`, also `ps_prepaid_dialog.py` (`ps_service.min_minutes`/preview, unrelated read) |
 | `ps_alarm_repeat_seconds` | `"10"` | General tab | `app.py:222` |
+| `ps_alarm_sound` | `""` (resolved to `ps_alarm_catalog.default_sound_key()` at point of use, migration 0021) | General tab (`QComboBox` + "تصفّح..." file picker) | `app.py` (`AppController._refresh_prepaid_cache`, resolved to a file path via `ps_alarm_catalog.resolve_sound_path`); `general_settings_form.py` (test-sound button) |
+| `ps_alarm_volume` | `"100"` (migration 0021) | General tab (`QSpinBox`, 0–100) | `app.py` (`AppController._refresh_prepaid_cache`); `general_settings_form.py` (test-sound button) |
 | `ps_prepaid_last_mode` | `"single"` | not on General tab — set programmatically by `ps_prepaid_dialog.py` itself (remembers the last-used mode, never shown as an editable field) | `ps_prepaid_dialog.py` (read when the dialog opens, written on confirm) |
 | `whatsapp_number` | `""` | Closing/Backup tab (not re-read) | `closing/closing_banner.py:95`, `customers/customers_screen.py` (via WhatsApp hand-off), `supplies/supplies_screen.py:258` |
 | `backup_folder_primary` | lazily resolved to `default_backup_dir()` at `ensure_defaults()` time, not a static string | Closing/Backup tab (not re-read) | `app.py:222`, `closing/closures_list_dialog.py:107`, `go_live_cleanup_dialog.py:61` |

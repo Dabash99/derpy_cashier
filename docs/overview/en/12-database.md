@@ -18,7 +18,7 @@ modules under `derby/core/db/`; feature code never writes raw SQL itself.
 
 ## Migration history
 
-19 migrations total (`derby/core/db/migrations.py:MIGRATIONS`), applied in
+21 migrations total (`derby/core/db/migrations.py:MIGRATIONS`), applied in
 order by `run_pending_migrations`, each wrapped in its own `BEGIN`/`COMMIT`
 and recorded by bumping `PRAGMA user_version` to the migration's 1-based
 index. The file's own rule, stated in its module docstring and in
@@ -47,17 +47,19 @@ early in development (see below).
 | 0017 | `_migration_0017_window_fullscreen` | Seeds `window_fullscreen` setting only — no schema change | Data-only (settings seed) |
 | 0018 | `_migration_0018_ps_matches` | **Adds to `ps_devices`**: `single_match_price_piasters`, `multi_match_price_piasters`; creates `ps_matches`; 1 index + 1 unique partial index; **rebuilds `order_items`** (SQLite cannot `ALTER` a `CHECK` constraint) to widen `kind`'s CHECK to include `'ps_match'` and add the new nullable `ps_match_id` column, in the same rebuild — copies every existing row across, drops the old table, renames the new one | Mixed: additive table (`ps_matches`) + evolves `ps_devices` (new columns) + rebuilds `order_items` (CHECK widened + new column) |
 | 0019 | `_migration_0019_ps_prepaid` | Creates `ps_prepaid_timers`; 1 index + 1 unique partial index; **adds to `ps_sessions`**: `is_prepaid`, `prepaid_timer_id`, `prepaid_event_kind`, `minimum_waived`; 1 index; seeds 4 settings (`ps_alarm_sound_enabled`, `ps_prewarn_minutes`, `ps_alarm_repeat_seconds`, `ps_prepaid_last_mode`) | Mixed: additive table (`ps_prepaid_timers`) + evolves `ps_sessions` (new columns) + settings seed |
+| 0020 | `_migration_0020_menu_archiving` | **Adds to `products`, `categories`, `addon_groups`, `addons`** (all four, same three columns each): `is_archived` (`INTEGER NOT NULL DEFAULT 0`), `archived_at_utc` (`TEXT`), `archived_name`/`archived_name_ar` (`TEXT`, products uses the `_ar` suffix, the other three don't); 4 indexes (`idx_<table>_is_archived`, one per table) | Evolves `products`/`categories`/`addon_groups`/`addons` (new columns + indexes, no new table) |
+| 0021 | `_migration_0021_ps_alarm_sound_volume` | Seeds 2 settings only — no schema change: `ps_alarm_sound` (`""`, meaning "use the first/best bundled file", resolved at point of use by `ps_alarm_catalog.default_sound_key()`) and `ps_alarm_volume` (`"100"`) | Data-only (settings seed) |
 
 Migrations that **evolve** a table created by an earlier migration (new
 column, new index, new trigger, or a backfill of existing rows), rather
 than only creating new tables, are: 0004, 0005 (index only), 0008, 0009,
-0010, 0011, 0012, 0013, 0014, 0015, 0016, 0018, 0019. Migrations that are
-**purely additive** (new tables/indexes only, no touch to a prior
-table's shape): 0001, 0002, 0003, 0006, 0007. Migration 0017 touches no
-schema at all, only `settings` data. Migration 0018 is the only one that
-**rebuilds** a table outright (`order_items`) rather than evolving it
-with `ALTER TABLE`, because SQLite has no `ALTER`-time way to widen a
-`CHECK` constraint.
+0010, 0011, 0012, 0013, 0014, 0015, 0016, 0018, 0019, 0020. Migrations
+that are **purely additive** (new tables/indexes only, no touch to a
+prior table's shape): 0001, 0002, 0003, 0006, 0007. Migrations 0017 and
+0021 touch no schema at all, only `settings` data. Migration 0018 is the
+only one that **rebuilds** a table outright (`order_items`) rather than
+evolving it with `ALTER TABLE`, because SQLite has no `ALTER`-time way to
+widen a `CHECK` constraint.
 
 ## Tables by migration, in full
 
@@ -97,14 +99,17 @@ migration added which column.
 
 ### Migration 0002 — menu
 
-**`categories`**
+**`categories`** (see migration 0020 for the columns added after)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
 - `created_at_utc` TEXT NOT NULL
+- Later additions (0020, menu delete/archive): `is_archived` INTEGER
+  NOT NULL DEFAULT 0, `archived_at_utc` TEXT, `archived_name` TEXT
+- Index (0020): `idx_categories_is_archived`
 
-**`products`**
+**`products`** (see migration 0020 for the columns added after)
 - `id` INTEGER PK AUTOINCREMENT
 - `category_id` INTEGER NOT NULL → `categories.id`
 - `name_ar` TEXT NOT NULL
@@ -117,22 +122,31 @@ migration added which column.
 - `created_at_utc` TEXT NOT NULL
 - `updated_at_utc` TEXT NOT NULL
 - UNIQUE (`category_id`, `name_ar`)
+- Later additions (0020, menu delete/archive): `is_archived` INTEGER
+  NOT NULL DEFAULT 0, `archived_at_utc` TEXT, `archived_name_ar` TEXT
+- Index (0020): `idx_products_is_archived`
 
-**`addon_groups`**
+**`addon_groups`** (see migration 0020 for the columns added after)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `min_select` INTEGER NOT NULL DEFAULT 0
 - `max_select` INTEGER
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
+- Later additions (0020): `is_archived` INTEGER NOT NULL DEFAULT 0,
+  `archived_at_utc` TEXT, `archived_name` TEXT
+- Index (0020): `idx_addon_groups_is_archived`
 
-**`addons`**
+**`addons`** (see migration 0020 for the columns added after)
 - `id` INTEGER PK AUTOINCREMENT
 - `group_id` INTEGER NOT NULL → `addon_groups.id`
 - `name` TEXT NOT NULL
 - `price_delta_piasters` INTEGER NOT NULL CHECK ≥ 0
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
+- Later additions (0020): `is_archived` INTEGER NOT NULL DEFAULT 0,
+  `archived_at_utc` TEXT, `archived_name` TEXT
+- Index (0020): `idx_addons_is_archived`
 
 **`product_addon_groups`** (join table)
 - `product_id` INTEGER NOT NULL → `products.id`
@@ -689,6 +703,36 @@ discipline `ps_sessions`/`ps_matches` use. Each money event on a timer
 and the countdown math. Seeds 4 settings: `ps_alarm_sound_enabled`
 (`"1"`), `ps_prewarn_minutes` (`"5"`), `ps_alarm_repeat_seconds`
 (`"10"`), `ps_prepaid_last_mode` (`"single"`).
+
+### Migration 0020 — menu_archiving
+
+Owner-only delete/archive for the menu (see `derby/features/menu/menu_service.py`
+and `03-screens-pos-menu-tables.md`'s "Delete, archive, and restore"
+section). Adds the same three columns to all four menu tables (see each
+table's definition above): `is_archived` INTEGER NOT NULL DEFAULT 0,
+`archived_at_utc` TEXT, and `archived_name`/`archived_name_ar` TEXT
+(`products` uses the `_ar`-suffixed name, matching its existing
+`name_ar`; `categories`/`addon_groups`/`addons` use the plain
+`archived_name`) — plus one `idx_<table>_is_archived` index per table.
+No new table, no backfill (every existing row simply defaults to
+`is_archived=0`). An archived row is renamed to
+`"<name> (محذوف #id)"` at the moment it's archived, freeing its
+original name for reuse immediately — see the module docstring quoted
+in `03-screens-pos-menu-tables.md` for why a rename, not a separate
+"deleted" flag alone, is what makes that possible without touching
+`products`' `UNIQUE(category_id, name_ar)` constraint.
+
+### Migration 0021 — ps_alarm_sound_volume
+
+No schema change — seeds two settings only: `ps_alarm_sound` (`""`,
+meaning "use the first/best bundled file", resolved at the point of use
+by `ps_alarm_catalog.default_sound_key()` rather than baked into this
+migration, since the actual default file depends on what `assets/alarm`
+contains) and `ps_alarm_volume` (`"100"`). Backs the PlayStation prepaid
+alarm's move from a plain `winsound.MessageBeep` to real MCI-based sound
+file playback with an owner-adjustable volume — see
+`13-background-timers.md`'s prepaid alarm scheduler section and
+`10-settings.md`'s "Prepaid alarm sound file" section.
 
 ## ER diagram
 

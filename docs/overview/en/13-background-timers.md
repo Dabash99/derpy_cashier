@@ -14,7 +14,8 @@
 |---|---|---|---|
 | `derby/app.py:AppController.__init__` (`_scheduler_timer`) | 30,000 ms (`SCHEDULER_INTERVAL_MS`) | app-wide, runs for the app's whole lifetime | Calls `_on_scheduler_tick` → runs due closings (`_run_closing(trigger="auto")`) and the optional N-hourly extra backup (`_maybe_run_auto_hours_backup`). |
 | `derby/app.py:AppController._on_about_to_quit` (`timeout_timer`) | 15,000 ms, single-shot (`EXIT_BACKUP_TIMEOUT_MS`) | `app.aboutToQuit` | Caps how long the app will block on the exit-time backup safety net before quitting anyway. |
-| `derby/app.py:AppController.__init__` (`_prepaid_timer`) | 1,000 ms (`PREPAID_SCHEDULER_INTERVAL_MS`) | started/stopped based on whether `_prepaid_cache` is non-empty (refreshed only on `bus.changed`/startup, never queried per tick) | Calls `_on_prepaid_tick` → pure arithmetic (`pricing.remaining_and_overtime_seconds`) over the cached list of running PlayStation prepaid timers; plays the pre-warning/alarm sound and updates the top-of-window `PrepaidAlarmBanner` — see [PlayStation prepaid alarm scheduler](#playstation-prepaid-alarm-scheduler--derbyapppyappcontroller) below. |
+| `derby/app.py:AppController.__init__` (`_prepaid_timer`) | 1,000 ms (`PREPAID_SCHEDULER_INTERVAL_MS`) | started/stopped based on whether `_prepaid_cache` is non-empty (refreshed only on `bus.changed`/startup, never queried per tick) | Calls `_on_prepaid_tick` → pure arithmetic (`pricing.remaining_and_overtime_seconds`) over the cached list of running PlayStation prepaid timers; plays the pre-warning sound (a short system beep) or, once expired, the owner's chosen alarm sound file at the owner's chosen volume (`ps_alarm_sound.play_alarm`, real Windows MCI playback — see below), repeating every `ps_alarm_repeat_seconds` until acknowledged, and updates the top-of-window `PrepaidAlarmBanner` — see [PlayStation prepaid alarm scheduler](#playstation-prepaid-alarm-scheduler--derbyapppyappcontroller) below. |
+| `derby/features/playstation/ps_alarm_sound.py` (`_poll_timer`) | 300 ms (`_POLL_INTERVAL_MS`) | started whenever a sound starts playing via MCI; stopped once that sound finishes on its own or is explicitly stopped | Calls `_poll_active_alias` → sends an MCI `status ... mode` query (never a blocking wait) to detect when the currently-playing alarm/test sound has finished, so its MCI "alias" can be closed and the device freed; this is how `play_alarm`/the Settings "تجربة الصوت" button stay non-blocking despite MCI's `play` command itself being asynchronous. |
 | `derby/core/events.py:_DataEventBus` (`_timer`) | 200 ms, single-shot (`_DEBOUNCE_MS`) | any `bus.notify()` call | Debounces bursts of data-change notifications into one `changed` signal emission. |
 | `derby/features/shell/idle_filter.py:IdleTimer` (`_check_timer`) | 1,000 ms | app-wide event filter sees no mouse/keyboard/touch activity | Counts elapsed idle seconds; once `elapsed >= timeout_minutes * 60`, stops itself and emits `idle_timeout` (auto-lock). |
 | `derby/features/auth/login_screen.py:LoginScreen` (`_lock_timer`) | 1,000 ms, started only while locked out | a failed PIN attempt trips the lockout | Calls `_refresh_lock_state` every second to count down the PIN-lockout message and re-enable the login button once the lockout expires. |
@@ -66,13 +67,17 @@ comments, `app.py:198-207`):
   (`ps_service.list_running_prepaid_states`) — it runs once at
   `AppController.__init__` and again every time `bus.changed` fires (an
   order/session/prepaid write just committed somewhere), **never** on
-  the timer's own per-second tick. The same call also snapshots the
-  three alarm-related settings (`ps_alarm_sound_enabled`,
-  `ps_prewarn_minutes`, `ps_alarm_repeat_seconds` — see
-  `10-settings.md`) into plain instance attributes, so a setting change
+  the timer's own per-second tick. The same call also snapshots all five
+  alarm-related settings (`ps_alarm_sound_enabled`, `ps_prewarn_minutes`,
+  `ps_alarm_repeat_seconds`, `ps_alarm_sound`, `ps_alarm_volume` — see
+  `10-settings.md`) into plain instance attributes — `ps_alarm_sound` is
+  additionally resolved there into an actual `Path` via
+  `ps_alarm_catalog.resolve_sound_path` (falling back to
+  `default_sound_key()` if the setting is empty), so the tick itself
+  never has to touch the catalog module either — so a setting change
   only takes effect on the next refresh (a PlayStation write, or the
   explicit `bus.notify()` `GeneralSettingsForm._on_save` fires when one
-  of those three keys changes, or an app restart) — an accepted
+  of those five keys changes, or an app restart) — an accepted
   trade-off for "zero `settings_repo` reads per tick".
 - **The timer itself only runs while there is something to watch**:
   `_refresh_prepaid_cache` starts `_prepaid_timer` the moment the cache
@@ -85,13 +90,35 @@ comments, `app.py:198-207`):
   every entry, and only *writes* to the database the first time a given
   timer crosses its pre-warning threshold
   (`ps_service.mark_prepaid_prewarned`, one row-update) — otherwise it
-  only plays a sound (`ps_alarm_sound.play_prewarn`/`play_alarm`,
-  stdlib `winsound`, wrapped in try/except) and calls
-  `_update_prepaid_banner` to push the current alarming-device list
-  into the main window's `PrepaidAlarmBanner` widget (a plain method
-  call on a widget reference, not a Qt signal) and into each PlayStation
-  device card's flashing state via `PlaystationScreen`'s own timer
-  above.
+  only plays a sound and calls `_update_prepaid_banner` to push the
+  current alarming-device list into the main window's
+  `PrepaidAlarmBanner` widget (a plain method call on a widget
+  reference, not a Qt signal) and into each PlayStation device card's
+  flashing state via `PlaystationScreen`'s own timer above.
+  **The sound itself** (`derby/features/playstation/ps_alarm_sound.py`)
+  is no longer a plain `winsound.MessageBeep` for the expiry alarm — the
+  pre-warning (`play_prewarn()`) still is, deliberately short/unobtrusive
+  (plain `winsound.MessageBeep(MB_ICONASTERISK)`, falling back to
+  `QApplication.beep()`), but the repeating expiry alarm
+  (`play_alarm(sound_path, volume_percent)`, called once per tick where
+  `overtime_seconds % repeat_seconds == 0` and the timer isn't yet
+  acknowledged) plays the owner's chosen sound file through **Windows
+  MCI** (`winmm.dll` via `ctypes`, `mciSendStringW`) at the owner's
+  chosen volume (MCI's own 0–1000 scale, converted from the 0–100
+  setting) — MCI's `play` command is itself asynchronous (never blocks
+  this tick), and a short 300 ms `QTimer` (`_poll_timer`, its own row in
+  the summary table above) polls for the sound finishing on its own so
+  the MCI "alias" can be closed. If MCI is unavailable or fails to open/
+  play the file, it falls through to the bundled default sound via MCI,
+  then to `winsound.PlaySound` (WAV only — a non-WAV chosen/default file
+  is skipped straight past this step), then to a plain
+  `QApplication.beep()` — every step logged via `error_log` on failure,
+  never raised, so a missing/broken sound device can never crash the
+  app or freeze this tick. `ps_alarm_sound.stop()` (closes whatever MCI
+  alias is active and stops `_poll_timer`) is called whenever the owner/
+  cashier acknowledges, stops, extends, or converts the running prepaid
+  timer (`PrepaidAlarmBanner`'s four action handlers), when the owner
+  presses "إيقاف" in Settings, and on `app.aboutToQuit`.
 
 ### Idle/auto-lock — `derby/features/shell/idle_filter.py:IdleTimer`
 

@@ -19,7 +19,7 @@
 
 ## تاريخ الترحيلات
 
-19 ترحيلًا (migration) بالإجمالي (`derby/core/db/migrations.py:MIGRATIONS`)،
+21 ترحيلًا (migration) بالإجمالي (`derby/core/db/migrations.py:MIGRATIONS`)،
 تُطبَّق بالترتيب عبر `run_pending_migrations`، كل واحد منها مغلَّف في
 `BEGIN`/`COMMIT` خاص به، ويُسجَّل بترقية `PRAGMA user_version` إلى
 الفهرس (index) الخاص بالترحيل (مبدوءًا من 1). قاعدة الملف نفسه، كما
@@ -49,16 +49,18 @@
 | 0017 | `_migration_0017_window_fullscreen` | تزرع إعداد `window_fullscreen` فقط — بلا تغيير في المخطط | بيانات فقط (زرع إعداد) |
 | 0018 | `_migration_0018_ps_matches` | **تضيف إلى `ps_devices`**: `single_match_price_piasters`، `multi_match_price_piasters`؛ تُنشئ `ps_matches`؛ فهرس واحد + فهرس فريد جزئي واحد؛ **تُعيد بناء `order_items`** (SQLite لا تدعم `ALTER` لقيد `CHECK`) لتوسيع CHECK الخاص بـ `kind` ليشمل `'ps_match'` وإضافة العمود الجديد القابل للقيمة الفارغة `ps_match_id`، في نفس إعادة البناء — تنسخ كل صف قائم، تحذف الجدول القديم، وتعيد تسمية الجديد | مختلط: جدول إضافي (`ps_matches`) + تطوير `ps_devices` (أعمدة جديدة) + إعادة بناء `order_items` (توسيع CHECK + عمود جديد) |
 | 0019 | `_migration_0019_ps_prepaid` | تُنشئ `ps_prepaid_timers`؛ فهرس واحد + فهرس فريد جزئي واحد؛ **تضيف إلى `ps_sessions`**: `is_prepaid`، `prepaid_timer_id`، `prepaid_event_kind`، `minimum_waived`؛ فهرس واحد؛ تزرع 4 إعدادات (`ps_alarm_sound_enabled`، `ps_prewarn_minutes`، `ps_alarm_repeat_seconds`، `ps_prepaid_last_mode`) | مختلط: جدول إضافي (`ps_prepaid_timers`) + تطوير `ps_sessions` (أعمدة جديدة) + زرع إعدادات |
+| 0020 | `_migration_0020_menu_archiving` | **تضيف إلى `products`، `categories`، `addon_groups`، `addons`** (الأربعة كلها، نفس الأعمدة الثلاثة لكل منها): `is_archived` (`INTEGER NOT NULL DEFAULT 0`)، `archived_at_utc` (`TEXT`)، `archived_name`/`archived_name_ar` (`TEXT`، تستخدم `products` اللاحقة `_ar`، والثلاثة الأخرى لا تستخدمانها)؛ 4 فهارس (`idx_<table>_is_archived`، واحد لكل جدول) | تطوير `products`/`categories`/`addon_groups`/`addons` (أعمدة + فهارس جديدة، بلا جدول جديد) |
+| 0021 | `_migration_0021_ps_alarm_sound_volume` | تزرع إعدادين فقط — بلا تغيير في المخطط: `ps_alarm_sound` (`""`، بمعنى "استخدم أفضل/أول ملف مرفق"، يُحلّ عند الاستخدام بواسطة `ps_alarm_catalog.default_sound_key()`) و `ps_alarm_volume` (`"100"`) | بيانات فقط (زرع إعدادات) |
 
 الترحيلات التي **تُطوِّر** جدولًا أنشأه ترحيل سابق (عمود جديد، فهرس
 جديد، مُحفِّز جديد، أو تعبئة بأثر رجعي لصفوف قائمة)، بدلًا من إنشاء
 جداول جديدة فقط، هي: 0004، 0005 (فهرس فقط)، 0008، 0009، 0010، 0011،
-0012، 0013، 0014، 0015، 0016، 0018، 0019. الترحيلات التي هي **إضافية
-بحتة** (جداول/ فهارس جديدة فقط، بلا لمس لشكل جدول سابق): 0001، 0002،
-0003، 0006، 0007. الترحيل 0017 لا يلمس المخطط مطلقًا، فقط بيانات
-`settings`. الترحيل 0018 هو الوحيد الذي **يُعيد بناء** جدولًا كاملًا
-(`order_items`) بدلًا من تطويره بـ `ALTER TABLE`، لأن SQLite لا تملك
-طريقة عند `ALTER` لتوسيع قيد `CHECK`.
+0012، 0013، 0014، 0015، 0016، 0018، 0019، 0020. الترحيلات التي هي
+**إضافية بحتة** (جداول/ فهارس جديدة فقط، بلا لمس لشكل جدول سابق):
+0001، 0002، 0003، 0006، 0007. الترحيلان 0017 و0021 لا يلمسان المخطط
+مطلقًا، فقط بيانات `settings`. الترحيل 0018 هو الوحيد الذي **يُعيد
+بناء** جدولًا كاملًا (`order_items`) بدلًا من تطويره بـ `ALTER TABLE`،
+لأن SQLite لا تملك طريقة عند `ALTER` لتوسيع قيد `CHECK`.
 
 ## الجداول بحسب كل ترحيل، بالتفصيل
 
@@ -98,14 +100,17 @@
 
 ### الترحيل 0002 — المنيو
 
-**`categories`**
+**`categories`** (انظر الترحيل 0020 للأعمدة المُضافة لاحقًا)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
 - `created_at_utc` TEXT NOT NULL
+- إضافات لاحقة (0020، حذف/أرشفة المنيو): `is_archived` INTEGER NOT
+  NULL DEFAULT 0، `archived_at_utc` TEXT، `archived_name` TEXT
+- فهرس (0020): `idx_categories_is_archived`
 
-**`products`**
+**`products`** (انظر الترحيل 0020 للأعمدة المُضافة لاحقًا)
 - `id` INTEGER PK AUTOINCREMENT
 - `category_id` INTEGER NOT NULL → `categories.id`
 - `name_ar` TEXT NOT NULL
@@ -118,22 +123,31 @@
 - `created_at_utc` TEXT NOT NULL
 - `updated_at_utc` TEXT NOT NULL
 - UNIQUE (`category_id`, `name_ar`)
+- إضافات لاحقة (0020): `is_archived` INTEGER NOT NULL DEFAULT 0،
+  `archived_at_utc` TEXT، `archived_name_ar` TEXT
+- فهرس (0020): `idx_products_is_archived`
 
-**`addon_groups`**
+**`addon_groups`** (انظر الترحيل 0020 للأعمدة المُضافة لاحقًا)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `min_select` INTEGER NOT NULL DEFAULT 0
 - `max_select` INTEGER
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
+- إضافات لاحقة (0020): `is_archived` INTEGER NOT NULL DEFAULT 0،
+  `archived_at_utc` TEXT، `archived_name` TEXT
+- فهرس (0020): `idx_addon_groups_is_archived`
 
-**`addons`**
+**`addons`** (انظر الترحيل 0020 للأعمدة المُضافة لاحقًا)
 - `id` INTEGER PK AUTOINCREMENT
 - `group_id` INTEGER NOT NULL → `addon_groups.id`
 - `name` TEXT NOT NULL
 - `price_delta_piasters` INTEGER NOT NULL CHECK ≥ 0
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
+- إضافات لاحقة (0020): `is_archived` INTEGER NOT NULL DEFAULT 0،
+  `archived_at_utc` TEXT، `archived_name` TEXT
+- فهرس (0020): `idx_addons_is_archived`
 
 **`product_addon_groups`** (جدول ربط)
 - `product_id` INTEGER NOT NULL → `products.id`
@@ -698,6 +712,37 @@ migrations.py الحالي (العمود موجود مسبقًا من 0009).
 `ps_alarm_sound_enabled` (`"1"`)، `ps_prewarn_minutes` (`"5"`)،
 `ps_alarm_repeat_seconds` (`"10"`)، `ps_prepaid_last_mode`
 (`"single"`).
+
+### الترحيل 0020 — menu_archiving
+
+حذف/أرشفة خاصة بالمالك فقط للمنيو (انظر
+`derby/features/menu/menu_service.py` وقسم "الحذف والأرشفة والاستعادة"
+في `03-screens-pos-menu-tables.md`). يضيف نفس الأعمدة الثلاثة إلى
+الجداول الأربعة الخاصة بالمنيو (انظر تعريف كل جدول أعلاه):
+`is_archived` INTEGER NOT NULL DEFAULT 0، و`archived_at_utc` TEXT،
+و`archived_name`/`archived_name_ar` TEXT (تستخدم `products` الاسم
+بلاحقة `_ar`، بما يطابق `name_ar` الموجود مسبقًا؛ بينما
+`categories`/`addon_groups`/`addons` تستخدم `archived_name` البسيط) —
+بالإضافة إلى فهرس `idx_<table>_is_archived` واحد لكل جدول. لا جدول
+جديد، ولا تعبئة بأثر رجعي (كل صف قائم يُضبط افتراضيًا على
+`is_archived=0`). يُعاد تسمية الصف المؤرشَف إلى
+`"<الاسم> (محذوف #id)"` في لحظة أرشفته، فيُحرَّر اسمه الأصلي لإعادة
+الاستخدام فورًا — انظر توثيق الوحدة البرمجية (docstring) المقتبس في
+`03-screens-pos-menu-tables.md` لمعرفة لماذا إعادة التسمية، وليس
+علامة "محذوف" مستقلة فقط، هي ما يجعل ذلك ممكنًا دون التعارض مع قيد
+`UNIQUE(category_id, name_ar)` في `products`.
+
+### الترحيل 0021 — ps_alarm_sound_volume
+
+بلا تغيير في المخطط — تزرع إعدادين فقط: `ps_alarm_sound` (`""`،
+بمعنى "استخدم أفضل/أول ملف مرفق"، يُحلّ عند الاستخدام بواسطة
+`ps_alarm_catalog.default_sound_key()` بدلًا من ضبطه في هذا الترحيل
+نفسه، إذ يعتمد الملف الافتراضي الفعلي على محتوى `assets/alarm`) و
+`ps_alarm_volume` (`"100"`). يدعم انتقال منبّه الدفع المقدم لبلايستيشن
+من `winsound.MessageBeep` بسيط إلى تشغيل ملف صوت حقيقي عبر MCI بمستوى
+صوت يضبطه المالك — انظر قسم مُجدوِل منبّه الدفع المقدم في
+`13-background-timers.md` وقسم "ملف صوت منبّه الدفع المقدم" في
+`10-settings.md`.
 
 ## مخطط ER
 

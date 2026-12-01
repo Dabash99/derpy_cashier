@@ -194,19 +194,17 @@ PlayStation prepaid time, and the back-arrow navigation commits). None
 of these are data-loss/wrong-money/crash severity; they are flagged here
 for the owner's awareness, not fixed as part of writing this document.
 
-- **The back-arrow button is a literal Unicode glyph, not a rendered
-  icon asset.** `ar.POS_BACK_ARROW_GLYPH = "→"` (`derby/core/i18n/ar.py`,
-  with its own comment: "The RTL-correct 'back' arrow glyph … for the
-  compact icon button") is used directly as a `QPushButton`'s text in
-  `pos_screen.py`'s working-page header. Every other icon-bearing
-  control in the app goes through pre-rendered PNGs loaded via
-  `QIcon`/`QPixmap` (`derby/core/theme/icons.py`, per `CLAUDE.md`'s
-  "the shipped app loads only pre-rendered PNGs via `QIcon`/`QPixmap`,
-  never SVG at runtime" rule) — this button is the one exception,
-  rendering a plain text glyph instead. Not a policy violation (no SVG
-  is loaded at runtime), but visually inconsistent with the rest of the
-  icon set, and font-dependent (the glyph's exact shape/weight comes
-  from whatever font is active rather than the app's own icon style).
+- **FIXED** (commit `8a758d0`, "Fix sidebar/back-arrow focus rect,
+  scrollbar square, and back-button shape"). ~~The back-arrow button is
+  a literal Unicode glyph, not a rendered icon asset.~~
+  `ar.POS_BACK_ARROW_GLYPH` no longer exists; `pos_screen.py`'s
+  `_back_arrow_button` is now a square `QPushButton` with
+  `property("variant", "iconSquare")` and a real pre-rendered PNG
+  (`icons.icon("arrow_back", variant="dark")`, `QIconSize(20, 20)`),
+  with a tooltip/accessible name (`ar.POS_BACK_ARROW_TOOLTIP`) — the
+  same `QIcon`/`QPixmap`-only pattern every other icon-bearing control
+  in the app already used, confirmed by reading `pos_screen.py` directly
+  (`pos_screen.py:194-201`).
 - **The "إحصائيات اليوم" (daily stats) dashboard tile never shows a
   running PlayStation prepaid timer.** `daily_stats_service.
   build_daily_stats` (`derby/features/dashboard/daily_stats_service.py:67-79`)

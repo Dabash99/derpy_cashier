@@ -93,10 +93,13 @@
 مُدخلها في `self._screens`).
 
 تتجمّع ثلاثة محفّزات كلها في دالة واحدة هي `PosScreen.go_back()`
-(`pos_screen.py:260-267`): زر السهم الجديد للرجوع
-(`ar.POS_BACK_ARROW_GLYPH = "→"`، يُضاف أولًا في `QHBoxLayout` الخاص
-بالرأس بحيث يضعه انعكاس RTL في الزاوية العلوية عند حافة البداية)،
-وزر "رجوع" النصي الموجود من قبل، ومفتاح Esc — المُربَط في
+(`pos_screen.py:260-267`): زر السهم للرجوع (زر `QPushButton` مربّع
+بخاصية `property("variant", "iconSquare")` وأيقونة PNG مُركَّبة
+مسبقًا `icons.icon("arrow_back", variant="dark")` — وليس حرفًا
+نصيًّا من يونيكود — مع تلميح/اسم وصولي `ar.POS_BACK_ARROW_TOOLTIP`،
+يُضاف أولًا في `QHBoxLayout` الخاص بالرأس بحيث يضعه انعكاس RTL في
+الزاوية العلوية عند حافة البداية)، وزر "رجوع" النصي الموجود من قبل،
+ومفتاح Esc — المُربَط في
 `MainWindow.keyPressEvent` (`main_window.py:281-300`) عبر تجاوز
 (override) لدالة `keyPressEvent` (لا عبر `QShortcut`، حتى يعمل بشكل
 حتمي بصرف النظر عن خصوصيات تركيز مدير النوافذ) يُعطَّل أثناء فتح نافذة
@@ -162,6 +165,7 @@
 |---|---|---|
 | صندوق البحث | `QLineEdit` | `arabic_search.filter_products_by_search` — يوحّد صيغ الألف/الياء/التاء المربوطة ويحذف التشكيل (`menu/arabic_search.py`) |
 | خانة اختيار "إظهار غير النشط" | `QCheckBox` | يبدّل `active_only` في `products_repo.list_products` |
+| خانة اختيار "المحذوفة" | `QCheckBox` (`ar.MENU_SHOW_ARCHIVED_CHECKBOX`، `menu_screen.py:_show_archived_checkbox`) | تُحوِّل `ProductsTable`/`CategoriesPanel`/`AddonGroupsPanel` إلى وضع العناصر المؤرشفة: تعرض فقط الصفوف المؤرشفة وتُبدِّل صف الإجراءات إلى "استعادة"/"حذف نهائي" — انظر [الحذف والأرشفة والاستعادة](#الحذف-والأرشفة-والاستعادة-menu_servicepy) أدناه |
 | "إضافة منتج" | `QPushButton` | يفتح `ProductDialog` (وضع الإضافة) |
 | "استيراد CSV" | `QPushButton` | يفتح `ImportDialog` |
 | "تصدير CSV" | `QPushButton` | `QFileDialog.getSaveFileName` → `csv_export.export_menu_csv` |
@@ -172,9 +176,12 @@
 
 | الزر | المُعالِج | استدعاء قاعدة البيانات |
 |---|---|---|
-| نقر مزدوج على الصف / "تعديل" | `_on_edit_product` | يفتح `ProductDialog(product_id=...)` |
+| نقر مزدوج على الصف / "تعديل" | `_on_edit_product` | يفتح `ProductDialog(product_id=...)` (معطّل في وضع العناصر المؤرشفة) |
 | "تعطيل/تفعيل" | `_on_toggle_product_active` | `products_repo.set_active` |
 | "تأكيد السعر" | `_on_confirm_price` | `products_repo.confirm_price` (يمسح `needs_price_review` دون تغيير السعر) |
+| "حذف" (بتنسيق خطر) | `_on_delete_clicked` → `menu_screen._on_delete_product` | `menu_service.delete_product` — انظر [الحذف والأرشفة والاستعادة](#الحذف-والأرشفة-والاستعادة-menu_servicepy) أدناه |
+| "استعادة" (وضع العناصر المؤرشفة فقط) | `_on_restore_clicked` → `menu_screen._on_restore_product` | `menu_service.restore_product` |
+| "حذف نهائي" (وضع العناصر المؤرشفة فقط، بتنسيق خطر) | `_on_permanent_delete_clicked` → `menu_screen._on_permanent_delete_product` | `menu_service.permanently_delete_archived_product` |
 
 #### مربع حوار المنتج (`derby/features/menu/product_dialog.py`)
 
@@ -201,9 +208,112 @@
 | "إعادة تسمية" | `_on_rename` | `categories_repo.rename_category` |
 | "تحريك لأعلى/لأسفل" | `_on_move` | `categories_repo.move_category` (يبدّل `sort_order` مع الجار) |
 | "تعطيل/تفعيل" | `_on_toggle_active` | `categories_repo.set_active` |
+| "حذف" (بتنسيق خطر) | `_on_delete` | `menu_service.delete_category` — إذا كانت الفئة لا تزال تحتوي منتجات غير مؤرشفة، يُفتح `_CategoryDeleteChoiceDialog` أولًا (انظر [الحذف والأرشفة والاستعادة](#الحذف-والأرشفة-والاستعادة-menu_servicepy) أدناه) |
+| "استعادة" (وضع العناصر المؤرشفة فقط) | `_on_restore` | `menu_service.restore_category` |
+| "حذف نهائي" (وضع العناصر المؤرشفة فقط، بتنسيق خطر) | `_on_permanent_delete` | `menu_service.permanently_delete_archived_category` |
 
-الفئات/المنتجات **لا يتم حذفها نهائيًا أبدًا** — بل تُعطَّل فقط
-(`categories_repo.py:1-7`، `products_repo.py:1-7`).
+التعطيل (`is_active`) والحذف/الأرشفة هما حالتان مستقلتان ومتعامدتان
+منذ إضافة ميزة الحذف/الأرشفة أدناه — يمكن أن تكون الفئة أو المنتج
+معطَّلًا (مخفيًا عن الكاشير، وقابلًا للتعديل) دون أن يكون مؤرشفًا على
+الإطلاق. قبل هذه الميزة، كانت الفئات/المنتجات لا تُحذف نهائيًا أبدًا،
+فقط تُعطَّل؛ انظر
+[الحذف والأرشفة والاستعادة](#الحذف-والأرشفة-والاستعادة-menu_servicepy)
+للقواعد الحالية.
+
+### الحذف والأرشفة والاستعادة (`menu_service.py`)
+
+**الملف:** `derby/features/menu/menu_service.py` — الوحدة الوحيدة التي
+يمر عبرها كل إجراء حذف/أرشفة/استعادة في شاشة المنتجات (أبدًا عبر وحدات
+`*_repo` مباشرة)؛ وهي تعيد التحقق من `permissions.can_manage_menu` بنفسها
+كبوابة ثانية على مستوى الخدمة، حتى وإن كانت شاشة المنتجات كاملة مخفية
+أصلًا عن غير المالك من خلال الشريط الجانبي.
+
+**الأرشفة مقابل الحذف النهائي — قاعدة القرار.** الضغط على "حذف" لمنتج،
+أو فئة، أو إضافة، أو مجموعة إضافات لا يسأل المالك مطلقًا عن الاختيار
+بين الأرشفة والحذف النهائي — النظام هو من يقرّر، بناءً على ما إذا كان
+للصف أي "تاريخ استخدام" سابق أم لا:
+
+| نوع الصف | فحص "وجود تاريخ" | إن وُجد تاريخ | إن لم يوجد |
+|---|---|---|---|
+| منتج | `menu_service.product_has_history` — تم طلبه فعلًا (`orders_repo.product_has_order_history`) أو له وصفة (`recipes_repo.has_recipe`) | **أرشفة** (`products_repo.archive_product`) | **حذف نهائي** (مسح الوصفة، فك ربط مجموعات الإضافات، حذف ملف الصورة، ثم `products_repo.delete_product`) |
+| إضافة | `menu_service.addon_has_history` — تم اختيارها فعلًا في طلب (`orders_repo.addon_has_order_history`) أو لها وصفة | **أرشفة** | **حذف نهائي** (مسح الوصفة، ثم `addons_repo.delete_addon`) |
+| فئة | وجود أي منتج غير مؤرشف **أو** مؤرشف لا يزال يشير إليها بعد تنفيذ خطوة المنتجات أدناه | **أرشفة** (`categories_repo.archive_category`) | **حذف نهائي** (`categories_repo.delete_category`) |
+| مجموعة إضافات | وجود أي إضافة غير مؤرشفة **أو** مؤرشفة لا تزال تشير إليها بعد تنفيذ خطوة الإضافات أدناه | **أرشفة** (`addons_repo.archive_group`) | **حذف نهائي** (`addons_repo.delete_group`) |
+
+الصف الذي أُرشف (لا الذي حُذف نهائيًا — فذاك الصف يكون قد اختفى
+بالكامل) قد يفقد تاريخه لاحقًا (مثلًا تُمسح وصفته) ويمكن حينها حذفه
+نهائيًا عبر "حذف نهائي"
+(`permanently_delete_archived_product`/`..._addon`/`..._category`/
+`..._addon_group`) — كل واحدة من هذه الدوال ترفع `ValueError` عادية إذا
+كان الصف لا يزال له تاريخ، أو — بالنسبة لحاوية — لا يزال شيء يشير
+إليها، فالواجهة من المفترض أن تعرض زر "حذف نهائي" فقط عندما يكون
+نجاحه مضمونًا.
+
+**الأرشفة تُعيد تسمية الصف، فتُحرِّر الاسم فورًا.** أرشفة منتج تضبط
+`is_archived=1`، وتسجّل `archived_at_utc`، وتنسخ `name_ar` الحالي إلى
+عمود جديد `archived_name_ar`، وتُعيد تسمية `name_ar` الفعلي إلى
+"<الاسم> (محذوف #id)" — ونفس النمط للفئات/مجموعات الإضافات/الإضافات
+(`archived_name`، بدون لاحقة `_ar`؛ تُضيف الهجرة (migration) رقم 0020
+الأعمدة الثلاثة — `is_archived`، و`archived_at_utc`، و
+`archived_name`/`archived_name_ar` — إلى الجداول الأربعة كلها). هذا ما
+يسمح للمالك بإنشاء صف جديد بالاسم نفسه الذي استخدمه الصف المؤرشَف
+فورًا، دون التعارض مع قيد `UNIQUE(category_id, name_ar)` في `products`
+(الفئات/المجموعات/الإضافات لديها فقط فحص تكرار على مستوى التطبيق، بلا
+قيد في قاعدة البيانات، لكن الأرشفة تُعيد تسميتها بالطريقة نفسها
+للتناسق). "استعادة"
+(`restore_product`/`restore_category`/`restore_addon`/
+`restore_addon_group`) تُعيد الاسم الأصلي `archived_name(_ar)` بشكل
+افتراضي، أو تقبل اسمًا جديدًا يكتبه المالك؛ وفي كلتا الحالتين، إذا كان
+ذلك الاسم بالضبط مُستخدَمًا الآن لعنصر آخر، تُرفع `NameConflictError`
+ويُطلب اسم مختلف بدلًا منه.
+
+**فلتر "المحذوفة".** تفعيله في `MenuScreen`
+(`ar.MENU_SHOW_ARCHIVED_CHECKBOX`) يُعيد استعلام كل قائمة بـ
+`include_archived=True`/المؤرشفة فقط، ويستدعي
+`ProductsTable.set_archived_mode(True)` (ونظيرها في
+`CategoriesPanel`/`AddonGroupsPanel`) — وهذا يُبدِّل صف الإجراءات من
+مجموعة التعديل/التفعيل/تأكيد السعر/الحذف الاعتيادية إلى مجموعة
+استعادة فقط/حذف نهائي فقط (`products_table.py:_apply_archived_mode`)،
+بدل عرض المجموعتين معًا.
+
+**مربع حوار حذف فئة تحتوي منتجات.** تتطلب `delete_category` استراتيجية
+(`strategy`) صريحة بمجرد أن تحتوي الفئة أي منتج غير مؤرشف — استدعاؤها
+بلا استراتيجية يرفع `CategoryHasProductsError`، التي يلتقطها
+`categories_panel.py:_on_delete` لفتح `_CategoryDeleteChoiceDialog`
+(`categories_panel.py:38-90`): مربع حوار مشروط بزري اختيار، أبدًا
+باختيار صامت —
+- **"نقل المنتجات"** (`STRATEGY_MOVE`، مُحدَّد مسبقًا كلما وُجدت فئة
+  أخرى): قائمة `QComboBox` بكل فئة *أخرى*؛ عند التأكيد، يُنقَل كل
+  منتج غير مؤرشف في الفئة المحذوفة إليها (`products_repo.move_to_category`)
+  بعد التحقق من عدم تعارض أي من أسمائها في الفئة الهدف
+  (`NameConflictError` إن وُجد تعارض)، ثم تُحذف/تُؤرشف الفئة (الفاضية
+  الآن من المنتجات غير المؤرشفة) وفقًا للجدول أعلاه.
+- **"حذف المنتجات مع القسم"** (`STRATEGY_DELETE_WITH_PRODUCTS`،
+  مُحدَّد مسبقًا/مفروض عند عدم وجود فئة أخرى للنقل إليها): يُمرَّر كل
+  منتج غير مؤرشف عبر `delete_product` نفسها (فيُؤرشف أو يُحذف نهائيًا
+  كل واحد بحسب تاريخه الخاص)، ثم تتبعه الفئة.
+
+زر "حذف" في تبويب مجموعات الإضافات لمجموعة يتبع الشكل نفسه (حذف كل ما
+بداخل المجموعة أولًا) — `delete_addon_group`: يُحذف/يُؤرشف كل إضافة
+غير مؤرشفة في المجموعة عبر `delete_addon`، ثم تُزال روابط
+المنتج/الإضافة الخاصة بالمجموعة، ثم تُؤرشف المجموعة نفسها أو تُحذف
+نهائيًا — لكن بلا خيار نقل، فإضافات المجموعة ليس لها مكان آخر تنتقل
+إليه.
+
+**استيراد/تصدير CSV وكل مُنتقي يواجه الكاشير يتجاهل الصفوف المؤرشفة
+افتراضيًا** — `csv_export.export_menu_csv`، والقائمة الرئيسية لتبويب
+المنتجات، و`ProductGrid`، و`AddonDialog` كلها لا ترى سوى الصفوف غير
+المؤرشفة إلا إذا كانت الشاشة نفسها في وضع فلتر الأرشيف صريحًا.
+
+**تسجيل العمليات (Audit)**: كل إجراء هنا يُسجَّل عبر
+`audit_service.log` تحت رمز إجراء خاص به — `product_archived`/
+`product_deleted`/`product_restored`، و`category_archived`/
+`category_deleted`/`category_restored`/`category_products_moved`،
+و`addon_archived`/`addon_deleted`/`addon_restored`،
+و`addon_group_archived`/`addon_group_deleted`/`addon_group_restored` —
+كل واحد مع `summary_ar` يُسمّي الصف، وفي حالة محاولة مرفوضة، سجلّ
+`permission_denied` بمستوى خطورة `SEVERITY_WARNING`
+(`menu_service.py:65-75`).
 
 ### تبويب مجموعات الإضافات (`derby/features/menu/addon_groups_panel.py`)
 
@@ -214,8 +324,14 @@
 | "إضافة" (مجموعة) | `_on_add_group` | `addons_repo.create_group` |
 | "حفظ" (مجموعة) | `_on_save_group` | `addons_repo.update_group` (الاسم، min_select، max_select — `None` تعني بلا حد) |
 | "تعطيل/تفعيل" (مجموعة) | `_on_toggle_group_active` | `addons_repo.set_group_active` |
+| "حذف" (مجموعة، بتنسيق خطر) | `_on_delete_group` | `menu_service.delete_addon_group` — انظر [الحذف والأرشفة والاستعادة](#الحذف-والأرشفة-والاستعادة-menu_servicepy) أعلاه |
+| "استعادة" (مجموعة، وضع العناصر المؤرشفة) | `_on_restore_group` | `menu_service.restore_addon_group` |
+| "حذف نهائي" (مجموعة، وضع العناصر المؤرشفة، بتنسيق خطر) | `_on_permanent_delete_group` | `menu_service.permanently_delete_archived_addon_group` |
 | "إضافة" (إضافة) | `_on_add_addon` | يتحقق من الاسم والسعر عبر `price_parsing.parse_product_price` → `addons_repo.create_addon` |
 | "تعطيل/تفعيل" (إضافة) | `_on_toggle_addon_active` | `addons_repo.set_addon_active` |
+| "حذف" (إضافة، بتنسيق خطر) | `_on_delete_addon` | `menu_service.delete_addon` |
+| "استعادة" (إضافة، وضع العناصر المؤرشفة) | `_on_restore_addon` | `menu_service.restore_addon` |
+| "حذف نهائي" (إضافة، وضع العناصر المؤرشفة، بتنسيق خطر) | `_on_permanent_delete_addon` | `menu_service.permanently_delete_archived_addon` |
 | زر الوصفة (إضافة) | `_on_edit_addon_recipe` | يفتح `RecipeEditorDialog` (ميزة المخزون، خارج نطاق هذه الوثيقة) |
 
 ### حالات الفراغ / الأخطاء
@@ -224,6 +340,16 @@
 - نص سعر غير صالح → `ar.MENU_PRODUCT_ERROR_PRICE_INVALID` / `ar.MENU_ADDON_ERROR_PRICE_INVALID`.
 - صورة غير صالحة/غير قابلة للقراءة → `ar.MENU_PRODUCT_ERROR_IMAGE_INVALID` (`images.InvalidImageError`).
 - قائمة منتجات فاضية بعد الفلترة → `ProductsTable.set_products([])` يعرض جدولًا بصفر صفوف فقط (لم يُعثر على رسالة "لا توجد منتجات" صريحة — انظر "غير مؤكد").
+- حذف فئة لا تزال تحتوي منتجات غير مؤرشفة، بدون اختيار استراتيجية بعد
+  → `menu_service.CategoryHasProductsError`، يلتقطها `categories_panel.py`
+  لفتح `_CategoryDeleteChoiceDialog` (انظر
+  [الحذف والأرشفة والاستعادة](#الحذف-والأرشفة-والاستعادة-menu_servicepy)).
+- استعادة صف مؤرشف (أو نقل منتجات فئة) إلى اسم مُستخدَم فعلًا لعنصر
+  آخر → `menu_service.NameConflictError` → `ar.MENU_RESTORE_NAME_CONFLICT_MESSAGE`،
+  مع طلب اسم جديد.
+- الحذف النهائي لصف مؤرشف لا يزال له تاريخ (أو — لفئة/مجموعة — لا يزال
+  شيء يشير إليها) → `ValueError` عادية من `menu_service` — من المفترض
+  أن تعرض الواجهة زر "حذف نهائي" فقط عندما يكون نجاحه مضمونًا.
 
 ---
 

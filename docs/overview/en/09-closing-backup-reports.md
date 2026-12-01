@@ -340,11 +340,48 @@ Three formats are implemented, confirmed by code (not just claimed):
   external PDF library), paginated manually with a "صفحة X من Y"
   footer on each page.
 
-`ExportPanel` (shared by Reports/Expenses/Sales Log screens) drives all
-three via `ExportWorker` (a plain `QThread` running the export function
-and emitting `finished_ok`/`finished_error`), defaults the save
-location to `default_export_dir()` (`Documents\Derby\Exports`), and
-shows an "افتح المجلد" button after a successful export.
+`ExportPanel` (shared by Reports/Expenses/Inventory/Drawer/Audit
+log/Payroll screens) drives CSV/XLSX via `ExportWorker` (a plain
+`QThread`), defaults the save location to `default_export_dir()`
+(`Documents\Derby\Exports`), and shows an "افتح المجلد" button after a
+successful export.
+
+**Thread safety (fixed by commit `cabb911`, "Fix cross-thread SQLite
+crash on report/expense/inventory/drawer export").** CSV and XLSX still
+run on `ExportWorker`'s background `QThread`, but their `csv_fn`/`xlsx_fn`
+closures must now only touch plain in-memory Python data, never the
+screen's own `sqlite3` connection directly — `sqlite3` connections can
+only be used on the thread that created them, and several screens'
+closures (expenses, inventory stock/purchases, drawer) previously broke
+this by querying `self._conn` straight from the worker thread, raising
+"SQLite objects created in a thread can only be used in that thread" the
+moment the owner clicked CSV/Excel export. The fix: `ExportPanel.set_exporters`'
+`before_export_fn` parameter now does the prefetching **on the main
+thread**, right before the worker starts — the same pattern
+`audit_log_screen.py` already used — and `reports_screen.py: self._report`
+continues to be fetched at `reload()` time, not inside `_export_csv`, as
+it always was.
+
+**PDF runs on the GUI thread instead, synchronously** — not on
+`ExportWorker` at all. `ExportPanel._export_pdf_on_gui_thread`
+(`export_panel.py`) calls `export_fn(path)` directly from the click
+handler, after disabling the export buttons and calling
+`QApplication.processEvents()` once so the "جارٍ التصدير..." status
+label actually paints before the (normally sub-second but blocking)
+render runs. The reason is PySide2 5.15.2's own thread-safety story, not
+`self._conn` contention: `QTextDocument`/`QPdfWriter`/`QFont` are Qt GUI
+classes PySide2 does not document as safe to call off the GUI thread
+(`export_panel.py`'s module docstring calls out `QTextDocument`'s layout
+engine and the font database specifically), so unlike CSV/XLSX, a PDF
+was always a latent risk off the main thread even though it never
+touched `self._conn` concurrently with the UI thread in practice.
+
+**Friendlier failure reporting.** Both paths now show
+`ar.EXPORT_FAILED` — a plain, final Arabic string, never the raw
+(often-English) exception text the status label used to interpolate —
+while the real exception/traceback is logged via
+`derby.core.utils.error_log.log_exception` for later diagnosis, not
+shown to the cashier/owner.
 
 **Folder-open is local-only**: `export_panel.py:_on_open_folder()` only
 calls `os.startfile(str(self._last_folder))` on a local filesystem

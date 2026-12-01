@@ -93,8 +93,11 @@ passes their own screen key (note: the dashboard's key is
 `self._screens`).
 
 Three triggers all funnel into the same `PosScreen.go_back()`
-(`pos_screen.py:260-267`): the new back-arrow button
-(`ar.POS_BACK_ARROW_GLYPH = "→"`, added first in the header's
+(`pos_screen.py:260-267`): the back-arrow button (a square
+`QPushButton` with `property("variant", "iconSquare")` and a rendered
+`icons.icon("arrow_back", variant="dark")` PNG glyph — not a plain
+Unicode text character — tooltip/accessible name
+`ar.POS_BACK_ARROW_TOOLTIP`, added first in the header's
 `QHBoxLayout` so RTL mirroring puts it at the top-start corner), the
 existing "رجوع" text button, and Esc — wired in
 `MainWindow.keyPressEvent` (`main_window.py:281-300`) via a
@@ -160,6 +163,7 @@ CSV import/export.
 |---|---|---|
 | Search box | `QLineEdit` | `arabic_search.filter_products_by_search` — normalizes alef/ya/ta-marbuta variants and strips tashkeel (`menu/arabic_search.py`) |
 | "إظهار غير النشط" checkbox | `QCheckBox` | toggles `active_only` in `products_repo.list_products` |
+| "المحذوفة" checkbox | `QCheckBox` (`ar.MENU_SHOW_ARCHIVED_CHECKBOX`, `menu_screen.py:_show_archived_checkbox`) | switches `ProductsTable`/`CategoriesPanel`/`AddonGroupsPanel` into archived mode: lists only archived rows and swaps the action row to "استعادة"/"حذف نهائي" — see [Delete, archive, and restore](#delete-archive-and-restore-menu_servicepy) below |
 | "إضافة منتج" | `QPushButton` | opens `ProductDialog` (add mode) |
 | "استيراد CSV" | `QPushButton` | opens `ImportDialog` |
 | "تصدير CSV" | `QPushButton` | `QFileDialog.getSaveFileName` → `csv_export.export_menu_csv` |
@@ -170,9 +174,12 @@ CSV import/export.
 
 | Button | Handler | DB call |
 |---|---|---|
-| Double-click row / "تعديل" | `_on_edit_product` | opens `ProductDialog(product_id=...)` |
+| Double-click row / "تعديل" | `_on_edit_product` | opens `ProductDialog(product_id=...)` (disabled in archived mode) |
 | "تعطيل/تفعيل" | `_on_toggle_product_active` | `products_repo.set_active` |
 | "تأكيد السعر" | `_on_confirm_price` | `products_repo.confirm_price` (clears `needs_price_review` without changing price) |
+| "حذف" (danger-styled) | `_on_delete_clicked` → `menu_screen._on_delete_product` | `menu_service.delete_product` — see [Delete, archive, and restore](#delete-archive-and-restore-menu_servicepy) below |
+| "استعادة" (archived mode only) | `_on_restore_clicked` → `menu_screen._on_restore_product` | `menu_service.restore_product` |
+| "حذف نهائي" (archived mode only, danger-styled) | `_on_permanent_delete_clicked` → `menu_screen._on_permanent_delete_product` | `menu_service.permanently_delete_archived_product` |
 
 #### Product dialog (`derby/features/menu/product_dialog.py`)
 
@@ -198,9 +205,113 @@ On Save (`_on_save`):
 | "إعادة تسمية" | `_on_rename` | `categories_repo.rename_category` |
 | "تحريك لأعلى/لأسفل" | `_on_move` | `categories_repo.move_category` (swaps `sort_order` with neighbor) |
 | "تعطيل/تفعيل" | `_on_toggle_active` | `categories_repo.set_active` |
+| "حذف" (danger-styled) | `_on_delete` | `menu_service.delete_category` — if the category still has non-archived products, opens `_CategoryDeleteChoiceDialog` first (see [Delete, archive, and restore](#delete-archive-and-restore-menu_servicepy) below) |
+| "استعادة" (archived mode only) | `_on_restore` | `menu_service.restore_category` |
+| "حذف نهائي" (archived mode only, danger-styled) | `_on_permanent_delete` | `menu_service.permanently_delete_archived_category` |
 
-Categories/products are **never hard-deleted** — only deactivated
-(`categories_repo.py:1-7`, `products_repo.py:1-7`).
+Deactivating (`is_active`) and deleting/archiving are two independent,
+orthogonal states as of the delete/archive feature below — a category
+or product can be inactive (hidden from the cashier, still editable)
+without being archived at all. Before that feature, categories/products
+were never hard-deleted, only deactivated; see
+[Delete, archive, and restore](#delete-archive-and-restore-menu_servicepy)
+for the current rules.
+
+### Delete, archive, and restore (`menu_service.py`)
+
+**File:** `derby/features/menu/menu_service.py` — the single module every
+delete/archive/restore control in the Menu screen goes through (never the
+`*_repo` modules directly); it re-checks `permissions.can_manage_menu`
+itself as a second, service-layer owner gate even though the whole Menu
+screen is already hidden from non-owners by the sidebar.
+
+**Archive vs. permanent delete — the decision rule.** Clicking "حذف" on a
+product, category, add-on, or add-on group never asks the owner to
+choose between archiving and deleting outright — the system decides for
+them, based on whether the row has ever been *used*:
+
+| Row kind | "Has history" check | If it has history | If it has none |
+|---|---|---|---|
+| Product | `menu_service.product_has_history` — ever ordered (`orders_repo.product_has_order_history`) or given a recipe (`recipes_repo.has_recipe`) | **Archived** (`products_repo.archive_product`) | **Hard-deleted** (recipe cleared, addon-group links cleared, image file deleted, then `products_repo.delete_product`) |
+| Add-on | `menu_service.addon_has_history` — ever selected on an order (`orders_repo.addon_has_order_history`) or given a recipe | **Archived** | **Hard-deleted** (recipe cleared, then `addons_repo.delete_addon`) |
+| Category | has any non-archived **or archived** product still pointing at it after the products step below runs | **Archived** (`categories_repo.archive_category`) | **Hard-deleted** (`categories_repo.delete_category`) |
+| Add-on group | has any non-archived **or archived** addon still pointing at it after the addons step below runs | **Archived** (`addons_repo.archive_group`) | **Hard-deleted** (`addons_repo.delete_group`) |
+
+A row that was archived (never one that was hard-deleted — that row is
+simply gone) can later lose its history (e.g. its recipe is cleared) and
+then be permanently deleted via "حذف نهائي"
+(`permanently_delete_archived_product`/`..._addon`/`..._category`/
+`..._addon_group`) — each of these raises a plain `ValueError` if the row
+still has history or, for a container, still has anything referencing it,
+so the UI should only ever offer the button when it will actually
+succeed.
+
+**Archiving renames the row, freeing the name immediately.** Archiving a
+product sets `is_archived=1`, stamps `archived_at_utc`, copies the
+current `name_ar` into a new `archived_name_ar` column, and renames the
+live `name_ar` to `"<name> (محذوف #id)"` — the same pattern for
+categories/add-on groups/addons (`archived_name`, no `_ar` suffix,
+migration 0020 adds all three columns — `is_archived`,
+`archived_at_utc`, `archived_name`/`archived_name_ar` — to all four
+tables). This is what lets the owner immediately create a brand-new row
+with the exact same name the archived one used, without touching
+`products`' `UNIQUE(category_id, name_ar)` constraint (categories/
+groups/addons only have an app-level duplicate check, no DB constraint,
+but archiving renames them the same way for consistency). "استعادة"
+(`restore_product`/`restore_category`/`restore_addon`/
+`restore_addon_group`) puts the original `archived_name(_ar)` back by
+default, or accepts an owner-typed replacement name; either way, if that
+exact name is now taken by something else, a `NameConflictError` is
+raised and the dialog asks for a different name instead.
+
+**The "المحذوفة" filter.** Checking it in `MenuScreen`
+(`ar.MENU_SHOW_ARCHIVED_CHECKBOX`) re-queries each list with
+`include_archived=True`/archived-only and calls
+`ProductsTable.set_archived_mode(True)` (and the equivalent on
+`CategoriesPanel`/`AddonGroupsPanel`) — this swaps the action row from
+the normal edit/activate/confirm-price/delete set to restore-only/
+permanent-delete-only (`products_table.py:_apply_archived_mode`), rather
+than showing both sets at once.
+
+**Category delete-with-products dialog.** `delete_category` requires an
+explicit `strategy` the moment the category still has any non-archived
+product in it — calling it with no strategy raises
+`CategoryHasProductsError`, which `categories_panel.py:_on_delete` catches
+to open `_CategoryDeleteChoiceDialog` (`categories_panel.py:38-90`): a
+modal with two radio options, never a silent default —
+- **"نقل المنتجات"** (`STRATEGY_MOVE`, pre-selected whenever another
+  category exists): a `QComboBox` of every *other* category; on confirm,
+  every non-archived product in the deleted category is moved there
+  (`products_repo.move_to_category`) after checking none of their names
+  collide in the target (`NameConflictError` if so), then the (now empty
+  of non-archived products) category is deleted/archived per the table
+  above.
+- **"حذف المنتجات مع القسم"** (`STRATEGY_DELETE_WITH_PRODUCTS`,
+  pre-selected/forced when there is no other category to move to): every
+  non-archived product is run through `delete_product` itself (so each
+  one individually archives or hard-deletes depending on its own
+  history), then the category follows.
+
+The add-on groups tab's "حذف" on a group follows the same
+delete-everything-inside-first shape (`delete_addon_group`:
+every non-archived addon in the group is deleted/archived via
+`delete_addon`, the group's product/addon links are removed, then the
+group itself is archived or hard-deleted) but with no move option — a
+group's addons have nowhere else to move to.
+
+**CSV import/export and every cashier-facing picker ignore archived rows
+by default** — `csv_export.export_menu_csv`, the Products tab's main list,
+`ProductGrid`, and `AddonDialog` all only ever see non-archived rows
+unless the screen itself is explicitly in archived-filter mode.
+
+**Audit logging**: every action here is audited via
+`audit_service.log` under its own action code — `product_archived`/
+`product_deleted`/`product_restored`, `category_archived`/
+`category_deleted`/`category_restored`/`category_products_moved`,
+`addon_archived`/`addon_deleted`/`addon_restored`,
+`addon_group_archived`/`addon_group_deleted`/`addon_group_restored` —
+each with a `summary_ar` naming the row and, for a denied attempt, a
+`permission_denied` entry at `SEVERITY_WARNING` (`menu_service.py:65-75`).
 
 ### Add-on groups tab (`derby/features/menu/addon_groups_panel.py`)
 
@@ -211,8 +322,14 @@ Two columns (addons left, groups right per RTL).
 | "إضافة" (group) | `_on_add_group` | `addons_repo.create_group` |
 | "حفظ" (group) | `_on_save_group` | `addons_repo.update_group` (name, min_select, max_select — `None` = unlimited) |
 | "تعطيل/تفعيل" (group) | `_on_toggle_group_active` | `addons_repo.set_group_active` |
+| "حذف" (group, danger-styled) | `_on_delete_group` | `menu_service.delete_addon_group` — see [Delete, archive, and restore](#delete-archive-and-restore-menu_servicepy) above |
+| "استعادة" (group, archived mode) | `_on_restore_group` | `menu_service.restore_addon_group` |
+| "حذف نهائي" (group, archived mode, danger-styled) | `_on_permanent_delete_group` | `menu_service.permanently_delete_archived_addon_group` |
 | "إضافة" (addon) | `_on_add_addon` | validates name + price via `price_parsing.parse_product_price` → `addons_repo.create_addon` |
 | "تعطيل/تفعيل" (addon) | `_on_toggle_addon_active` | `addons_repo.set_addon_active` |
+| "حذف" (addon, danger-styled) | `_on_delete_addon` | `menu_service.delete_addon` |
+| "استعادة" (addon, archived mode) | `_on_restore_addon` | `menu_service.restore_addon` |
+| "حذف نهائي" (addon, archived mode, danger-styled) | `_on_permanent_delete_addon` | `menu_service.permanently_delete_archived_addon` |
 | recipe button (addon) | `_on_edit_addon_recipe` | opens `RecipeEditorDialog` (inventory feature, out of scope here) |
 
 ### Empty / error states
@@ -221,6 +338,17 @@ Two columns (addons left, groups right per RTL).
 - Invalid price text → `ar.MENU_PRODUCT_ERROR_PRICE_INVALID` / `ar.MENU_ADDON_ERROR_PRICE_INVALID`.
 - Invalid/unreadable image → `ar.MENU_PRODUCT_ERROR_IMAGE_INVALID` (`images.InvalidImageError`).
 - Empty products list after filter → `ProductsTable.set_products([])` just renders a 0-row table (no explicit "no products" message found — see Unconfirmed).
+- Deleting a category that still has non-archived products, with no
+  strategy chosen yet → `menu_service.CategoryHasProductsError`, caught
+  by `categories_panel.py` to open `_CategoryDeleteChoiceDialog` (see
+  [Delete, archive, and restore](#delete-archive-and-restore-menu_servicepy)).
+- Restoring an archived row (or moving a category's products) into a
+  name already taken by something else → `menu_service.NameConflictError`
+  → `ar.MENU_RESTORE_NAME_CONFLICT_MESSAGE`, prompting for a new name.
+- Permanently deleting an archived row that still has history (or, for a
+  category/group, still has anything referencing it) → a plain
+  `ValueError` from `menu_service` — the UI is expected to only show
+  "حذف نهائي" when it will succeed.
 
 ---
 
