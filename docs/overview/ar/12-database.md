@@ -19,7 +19,7 @@
 
 ## تاريخ الترحيلات
 
-17 ترحيلًا (migration) بالإجمالي (`derby/core/db/migrations.py:MIGRATIONS`)،
+19 ترحيلًا (migration) بالإجمالي (`derby/core/db/migrations.py:MIGRATIONS`)،
 تُطبَّق بالترتيب عبر `run_pending_migrations`، كل واحد منها مغلَّف في
 `BEGIN`/`COMMIT` خاص به، ويُسجَّل بترقية `PRAGMA user_version` إلى
 الفهرس (index) الخاص بالترحيل (مبدوءًا من 1). قاعدة الملف نفسه، كما
@@ -47,13 +47,18 @@
 | 0015 | `_migration_0015_customers_credit` | تُنشئ `customers`، `customer_ledger`، `extra_drawer_entries`؛ **تضيف `orders.customer_id`**؛ 4 فهارس؛ تزرع 3 إعدادات | مختلط: جداول إضافية + تطوير `orders` |
 | 0016 | `_migration_0016_extras` | تُنشئ `discount_presets`؛ **تضيف `stock_items.target_qty`**؛ فهرس واحد؛ تزرع 10 إعدادات (مفاتيح/حدود تنبيهات) | مختلط: جدول إضافي + تطوير `stock_items` |
 | 0017 | `_migration_0017_window_fullscreen` | تزرع إعداد `window_fullscreen` فقط — بلا تغيير في المخطط | بيانات فقط (زرع إعداد) |
+| 0018 | `_migration_0018_ps_matches` | **تضيف إلى `ps_devices`**: `single_match_price_piasters`، `multi_match_price_piasters`؛ تُنشئ `ps_matches`؛ فهرس واحد + فهرس فريد جزئي واحد؛ **تُعيد بناء `order_items`** (SQLite لا تدعم `ALTER` لقيد `CHECK`) لتوسيع CHECK الخاص بـ `kind` ليشمل `'ps_match'` وإضافة العمود الجديد القابل للقيمة الفارغة `ps_match_id`، في نفس إعادة البناء — تنسخ كل صف قائم، تحذف الجدول القديم، وتعيد تسمية الجديد | مختلط: جدول إضافي (`ps_matches`) + تطوير `ps_devices` (أعمدة جديدة) + إعادة بناء `order_items` (توسيع CHECK + عمود جديد) |
+| 0019 | `_migration_0019_ps_prepaid` | تُنشئ `ps_prepaid_timers`؛ فهرس واحد + فهرس فريد جزئي واحد؛ **تضيف إلى `ps_sessions`**: `is_prepaid`، `prepaid_timer_id`، `prepaid_event_kind`، `minimum_waived`؛ فهرس واحد؛ تزرع 4 إعدادات (`ps_alarm_sound_enabled`، `ps_prewarn_minutes`، `ps_alarm_repeat_seconds`، `ps_prepaid_last_mode`) | مختلط: جدول إضافي (`ps_prepaid_timers`) + تطوير `ps_sessions` (أعمدة جديدة) + زرع إعدادات |
 
 الترحيلات التي **تُطوِّر** جدولًا أنشأه ترحيل سابق (عمود جديد، فهرس
 جديد، مُحفِّز جديد، أو تعبئة بأثر رجعي لصفوف قائمة)، بدلًا من إنشاء
 جداول جديدة فقط، هي: 0004، 0005 (فهرس فقط)، 0008، 0009، 0010، 0011،
-0012، 0013، 0014، 0015، 0016. الترحيلات التي هي **إضافية بحتة** (جداول/
-فهارس جديدة فقط، بلا لمس لشكل جدول سابق): 0001، 0002، 0003، 0006،
-0007. الترحيل 0017 لا يلمس المخطط مطلقًا، فقط بيانات `settings`.
+0012، 0013، 0014، 0015، 0016، 0018، 0019. الترحيلات التي هي **إضافية
+بحتة** (جداول/ فهارس جديدة فقط، بلا لمس لشكل جدول سابق): 0001، 0002،
+0003، 0006، 0007. الترحيل 0017 لا يلمس المخطط مطلقًا، فقط بيانات
+`settings`. الترحيل 0018 هو الوحيد الذي **يُعيد بناء** جدولًا كاملًا
+(`order_items`) بدلًا من تطويره بـ `ALTER TABLE`، لأن SQLite لا تملك
+طريقة عند `ALTER` لتوسيع قيد `CHECK`.
 
 ## الجداول بحسب كل ترحيل، بالتفصيل
 
@@ -178,10 +183,12 @@
   مضبوطين — الطلب هو واحد فقط من ثلاثة: ترابيزة صالة، جهاز بلايستيشن،
   أو طلب تيك أواي (كلاهما NULL).
 
-**`order_items`**
+**`order_items`** (CHECK الخاص بـ `kind` اتَّسع في 0018 — انظر ملاحظة
+ذلك الترحيل حول سبب احتياجه لإعادة بناء كامل للجدول بدل `ALTER TABLE`
+بسيطة)
 - `id` INTEGER PK AUTOINCREMENT
 - `order_id` INTEGER NOT NULL → `orders.id`
-- `kind` TEXT NOT NULL CHECK IN ('product','ps_time')
+- `kind` TEXT NOT NULL CHECK IN ('product','ps_time','ps_match') (اتَّسع من `('product','ps_time')` في 0018)
 - `product_id` INTEGER → `products.id`
 - `name_snapshot` TEXT NOT NULL
 - `unit_price_snapshot_piasters` INTEGER NOT NULL
@@ -190,7 +197,8 @@
 - `note` TEXT
 - `created_at_utc` TEXT NOT NULL
 - إضافات لاحقة: `ps_session_id` INTEGER → `ps_sessions.id` (0004)،
-  `cost_at_sale_piasters` INTEGER (0009)
+  `cost_at_sale_piasters` INTEGER (0009)، `ps_match_id` INTEGER →
+  `ps_matches.id` (0018)
 - الفهرس: `idx_order_items_order_id`
 
 **`order_item_addons`**
@@ -205,16 +213,19 @@
 
 ### الترحيل 0004 — بلايستيشن
 
-**`ps_devices`** (انظر الترحيل 0009 للعمود المُضاف بعده)
+**`ps_devices`** (انظر الترحيلَين 0009/0018 للأعمدة المُضافة بعده)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `single_rate_piasters_per_hour` INTEGER NOT NULL DEFAULT 0
 - `multi_rate_piasters_per_hour` INTEGER NOT NULL DEFAULT 0
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
-- إضافة لاحقة: `hourly_cost_piasters` INTEGER NOT NULL DEFAULT 0 (0009)
+- إضافات لاحقة: `hourly_cost_piasters` INTEGER NOT NULL DEFAULT 0
+  (0009)، `single_match_price_piasters` INTEGER NOT NULL DEFAULT 0
+  (0018)، `multi_match_price_piasters` INTEGER NOT NULL DEFAULT 0
+  (0018)
 
-**`ps_sessions`**
+**`ps_sessions`** (انظر الترحيل 0019 للأعمدة المُضافة بعده)
 - `id` INTEGER PK AUTOINCREMENT
 - `device_id` INTEGER NOT NULL → `ps_devices.id`
 - `order_id` INTEGER NOT NULL → `orders.id`
@@ -232,7 +243,14 @@
 - `stopped_by` INTEGER → `users.id`
 - `voided_at_utc` TEXT
 - `voided_by` INTEGER → `users.id`
-- الفهارس: `idx_ps_sessions_device_stopped`، `idx_ps_sessions_order_id`
+- إضافات لاحقة (0019، الدفع المقدم لبلايستيشن): `is_prepaid` INTEGER
+  NOT NULL DEFAULT 0، `prepaid_timer_id` INTEGER →
+  `ps_prepaid_timers.id`، `prepaid_event_kind` TEXT CHECK IN
+  ('start','extend') OR NULL، `minimum_waived` INTEGER NOT NULL
+  DEFAULT 0 (تُستخدَم فقط عبر "كمّل بالساعة" — انظر
+  `04-playstation.md`)
+- الفهارس: `idx_ps_sessions_device_stopped`، `idx_ps_sessions_order_id`،
+  `idx_ps_sessions_prepaid_timer_id` (0019)
 - فهرس فريد جزئي: جلسة واحدة قيد التشغيل لكل جهاز
   (`idx_ps_sessions_one_running_per_device`، `stopped_at_utc IS NULL`)
 
@@ -607,6 +625,80 @@ migrations.py الحالي (العمود موجود مسبقًا من 0009).
 
 بلا تغيير في المخطط — يزرع `settings.window_fullscreen = '0'` فقط.
 
+### الترحيل 0018 — ماتشات البلايستيشن (ps_matches)
+
+يضيف `ps_devices.single_match_price_piasters` /
+`multi_match_price_piasters` (انظر جدول الترحيل 0004 أعلاه).
+
+**`ps_matches`**
+- `id` INTEGER PK AUTOINCREMENT
+- `device_id` INTEGER NOT NULL → `ps_devices.id`
+- `order_id` INTEGER NOT NULL → `orders.id`
+- `mode` TEXT NOT NULL CHECK IN ('single','multi')
+- `price_snapshot_piasters` INTEGER NOT NULL
+- `device_name_snapshot` TEXT NOT NULL
+- `order_item_id` INTEGER → `order_items.id`
+- `created_by` INTEGER NOT NULL → `users.id`
+- `created_at_utc` TEXT NOT NULL
+- `voided_at_utc` TEXT
+- `voided_by` INTEGER → `users.id`
+- الفهرس: `idx_ps_matches_order_id`
+- فهرس فريد جزئي: سطر نشط واحد (غير ملغًى) لكل مجموعة
+  order_id/device_id/mode/price (`idx_ps_matches_active_line`،
+  `(order_id, device_id, mode, price_snapshot_piasters) WHERE
+  voided_at_utc IS NULL`) — مفتاح الدمج الذي تبحث عنه
+  `ps_matches_repo.find_active_line` قبل زيادة `order_items.qty` لسطر
+  موجود بدل إنشاء صف جديد (انظر قسم الماتشات في `04-playstation.md`)
+
+كما **تُعيد بناء `order_items`** (انظر جدول الترحيل 0003 أعلاه لشكله
+النهائي): SQLite لا تدعم `ALTER` لقيد `CHECK`، فيُوسَّع CHECK الخاص
+بـ `order_items.kind` ليضيف `'ps_match'` بإنشاء `order_items_new`
+بالشكل الجديد (مع إضافة العمود الجديد القابل للقيمة الفارغة
+`ps_match_id` في نفس الخطوة)، ونسخ كل صف قائم عمودًا بعمود، وحذف
+`order_items` القديم، وإعادة تسمية الجدول الجديد في مكانه، وإعادة
+إنشاء `idx_order_items_order_id`.
+
+### الترحيل 0019 — الدفع المقدم لبلايستيشن (ps_prepaid)
+
+يضيف إلى `ps_sessions`: `is_prepaid`، `prepaid_timer_id`،
+`prepaid_event_kind`، `minimum_waived` (انظر جدول الترحيل 0004 أعلاه).
+
+**`ps_prepaid_timers`**
+- `id` INTEGER PK AUTOINCREMENT
+- `device_id` INTEGER NOT NULL → `ps_devices.id`
+- `mode` TEXT NOT NULL CHECK IN ('single','multi')
+- `device_name_snapshot` TEXT NOT NULL
+- `started_at_utc` TEXT NOT NULL
+- `status` TEXT NOT NULL CHECK IN ('running','stopped') DEFAULT 'running'
+- `ended_reason` TEXT CHECK IN ('stopped_early','converted','voided') OR NULL
+- `prewarned_at_utc` TEXT
+- `alarm_acknowledged_at_utc` TEXT
+- `stopped_at_utc` TEXT
+- `stopped_by` INTEGER → `users.id`
+- `started_by` INTEGER NOT NULL → `users.id`
+- `created_at_utc` TEXT NOT NULL
+- الفهرس: `idx_ps_prepaid_timers_device_id`
+- فهرس فريد جزئي: عدّاد واحد قيد التشغيل لكل جهاز
+  (`idx_ps_prepaid_timers_one_running_per_device`، `status =
+  'running'` — نظير الدفع المقدم لفهرس `ps_sessions`
+  `idx_ps_sessions_one_running_per_device` أعلاه؛ يمكن للجهاز أن يملك
+  على الأكثر سطر `ps_sessions` واحدًا قيد التشغيل **و** سطر
+  `ps_prepaid_timers` واحدًا قيد التشغيل في نفس الوقت، لكن ليس كلاهما
+  معًا أبدًا — يُفرَض ذلك بالكود، لا بقيد عبر الجدولَين، لأن SQLite لا
+  تملك طريقة للتعبير عن ذلك بين جدولين)
+
+سطر `ps_prepaid_timers` لا يُحذَف أبدًا — فقط يُعلَّم `stopped` مع
+`ended_reason`، بنفس انضباط "لا حذف، بل تعليم" الذي تتبعه
+`ps_sessions`/`ps_matches`. كل حدث مالي على عدّاد (البدء الأولي، أو
+تمديد "تمديد بمبلغ" لاحق) هو سطر `ps_sessions` **مستقل** ونهائي بذاته
+(`is_prepaid=1`، و `prepaid_timer_id` يُشير إلى هذا الجدول، و
+`prepaid_event_kind` تكون `'start'` أو `'extend'`) بدل إجمالي متراكم
+يُحتفَظ به في هذا الجدول — انظر قسم الدفع المقدم في
+`04-playstation.md` للمنطق الكامل وحسابات العدّاد. تزرع 4 إعدادات:
+`ps_alarm_sound_enabled` (`"1"`)، `ps_prewarn_minutes` (`"5"`)،
+`ps_alarm_repeat_seconds` (`"10"`)، `ps_prepaid_last_mode`
+(`"single"`).
+
 ## مخطط ER
 
 مُجمَّع من أجل سهولة القراءة: جداول المنيو/الكتالوج، الكاشير/الطلبات،
@@ -616,7 +708,10 @@ migrations.py الحالي (العمود موجود مسبقًا من 0009).
 `recurring_expenses`، `suppliers`، `supplies`،
 `purchases`/`purchase_lines`، `drawer_counts`، و`extra_drawer_entries`
 مُبسَّطة أو محذوفة من نص المخطط حيث لن تزيد إلا التشويش بلا قصة مفاتيح
-خارجية محورية؛ أعمدتها موثَّقة بالكامل أعلاه.
+خارجية محورية؛ أعمدتها موثَّقة بالكامل أعلاه. `PS_MATCHES` و
+`PS_PREPAID_TIMERS` (الترحيلان 0018/0019) مُدرَجان بالكامل، لأنهما
+جديدان ومحوريان لمنطقة ميزة البلايستيشن ولهما مفاتيح خارجية حقيقية
+تستحق العرض.
 
 ملاحظة: مخطط Mermaid أدناه يبقى بأسماء الجداول والأعمدة وصياغة
 العلاقات كما هي في المصدر الإنجليزي دون أي ترجمة، لأنها معرّفات مخطط
@@ -643,6 +738,13 @@ erDiagram
     PS_DEVICES ||--o{ PS_SESSIONS : "device_id"
     ORDERS ||--o{ PS_SESSIONS : "order_id"
     PS_SESSIONS ||--o| ORDER_ITEMS : "order_item_id / ps_session_id"
+
+    PS_DEVICES ||--o{ PS_MATCHES : "device_id"
+    ORDERS ||--o{ PS_MATCHES : "order_id"
+    PS_MATCHES ||--o| ORDER_ITEMS : "order_item_id / ps_match_id"
+
+    PS_DEVICES ||--o{ PS_PREPAID_TIMERS : "device_id"
+    PS_PREPAID_TIMERS ||--o{ PS_SESSIONS : "prepaid_timer_id (one terminal row per money event)"
 
     CUSTOMERS ||--o{ ORDERS : "customer_id (credit sale)"
     CUSTOMERS ||--o{ CUSTOMER_LEDGER : "customer_id"
@@ -697,6 +799,7 @@ erDiagram
         string kind
         int product_id FK
         int ps_session_id FK
+        int ps_match_id FK
         int line_total_piasters
         int cost_at_sale_piasters
     }
@@ -739,6 +842,8 @@ erDiagram
         int single_rate_piasters_per_hour
         int multi_rate_piasters_per_hour
         int hourly_cost_piasters
+        int single_match_price_piasters
+        int multi_match_price_piasters
     }
     PS_SESSIONS {
         int id PK
@@ -748,6 +853,25 @@ erDiagram
         int actual_minutes
         int billed_minutes
         int order_item_id FK
+        int is_prepaid
+        int prepaid_timer_id FK
+    }
+    PS_MATCHES {
+        int id PK
+        int device_id FK
+        int order_id FK
+        string mode
+        int price_snapshot_piasters
+        int order_item_id FK
+        string voided_at_utc
+    }
+    PS_PREPAID_TIMERS {
+        int id PK
+        int device_id FK
+        string mode
+        string started_at_utc
+        string status
+        string ended_reason
     }
     CUSTOMERS {
         int id PK
@@ -864,6 +988,8 @@ settings، audit — وتظهر أيضًا `dashboard`، `auth`، `shell`، و`s
 | `orders`، `order_items`، `order_item_addons` | `orders_repo.py` | closing, customers, dashboard, inventory, playstation, pos, reports, shifts, tables |
 | `ps_devices` | `ps_devices_repo.py` | closing, dashboard, inventory, playstation, pos, tables |
 | `ps_sessions` | `ps_sessions_repo.py` | customers, dashboard, inventory, playstation, pos, reports |
+| `ps_matches` | `ps_matches_repo.py` | playstation |
+| `ps_prepaid_timers` | `ps_prepaid_timers_repo.py` | playstation, pos, reports |
 | `expense_categories` | `expense_categories_repo.py` | employees, expenses, inventory, reports, supplies |
 | `recurring_expenses` | `recurring_expenses_repo.py` | expenses |
 | `expenses` | `expenses_repo.py` | expenses, inventory, reports |

@@ -7,6 +7,7 @@
 - [16.4 Missing features](#164-missing-features)
 - [16.5 Performance](#165-performance)
 - [16.6 Documentation drift](#166-documentation-drift)
+- [16.7 Implementation notes / follow-ups (PlayStation matches, prepaid time, back-navigation)](#167-implementation-notes--follow-ups-playstation-matches-prepaid-time-back-navigation)
 
 This section collects every CONFIRMED finding from the Part A
 code-reading pass (plus earlier passes behind the other 15 files),
@@ -182,3 +183,53 @@ produced it.
   missing caller (see §16.2), and `reverse_credit_sale_on_void`'s audit
   logging (it *is* written, by the caller `orders_service.void()`, not
   by the reversal function itself).
+
+## 16.7 Implementation notes / follow-ups (PlayStation matches, prepaid time, back-navigation)
+
+Unlike §16.1–§16.6 above (Part A's severity-grouped findings log, left
+untouched), this subsection collects a few smaller, **confirmed by
+reading the current code**, rough edges and un-done follow-ups left
+behind by the three features added after that pass (PlayStation matches,
+PlayStation prepaid time, and the back-arrow navigation commits). None
+of these are data-loss/wrong-money/crash severity; they are flagged here
+for the owner's awareness, not fixed as part of writing this document.
+
+- **The back-arrow button is a literal Unicode glyph, not a rendered
+  icon asset.** `ar.POS_BACK_ARROW_GLYPH = "→"` (`derby/core/i18n/ar.py`,
+  with its own comment: "The RTL-correct 'back' arrow glyph … for the
+  compact icon button") is used directly as a `QPushButton`'s text in
+  `pos_screen.py`'s working-page header. Every other icon-bearing
+  control in the app goes through pre-rendered PNGs loaded via
+  `QIcon`/`QPixmap` (`derby/core/theme/icons.py`, per `CLAUDE.md`'s
+  "the shipped app loads only pre-rendered PNGs via `QIcon`/`QPixmap`,
+  never SVG at runtime" rule) — this button is the one exception,
+  rendering a plain text glyph instead. Not a policy violation (no SVG
+  is loaded at runtime), but visually inconsistent with the rest of the
+  icon set, and font-dependent (the glyph's exact shape/weight comes
+  from whatever font is active rather than the app's own icon style).
+- **The "إحصائيات اليوم" (daily stats) dashboard tile never shows a
+  running PlayStation prepaid timer.** `daily_stats_service.
+  build_daily_stats` (`derby/features/dashboard/daily_stats_service.py:67-79`)
+  builds its `running_sessions` list by reading only
+  `state["running_session"]` (the hourly `ps_sessions` row) from
+  `ps_service.current_state` for each device — it never reads
+  `state["prepaid_timer"]`, even though `current_state` has returned
+  that key since the prepaid-time commit. A device with only a running
+  prepaid timer (no hourly session) is therefore invisible on this
+  dashboard's "الآن" (running-now) list, while it *is* correctly
+  reflected everywhere revenue is counted (`report_service.build_report`,
+  which this same `DailyStats.report` field already includes) and on
+  the PlayStation screen itself. Confirmed by reading the function, not
+  assumed.
+- **Voiding a prepaid invoice has no partial-void path.** `orders_service.
+  void()`'s prepaid handling (`orders_service.py`, around the
+  `_running_prepaid_timer_id_for_order` helper) always stops the
+  **entire** timer when any one of its money-event invoices (the
+  initial start, or any one extension) is voided — there is no way to
+  void a single "تمديد بمبلغ" extension's invoice while leaving the
+  timer (and its other, still-valid money events) running. The code's
+  own comment calls this out explicitly as out of scope ("why a partial
+  (extension-only) void is out of scope"), so this is a known,
+  acknowledged gap rather than an oversight — listed here for
+  completeness since it is a real behavior boundary an owner reversing a
+  mistaken extension should know about.

@@ -5,9 +5,11 @@
 1. [PlayStation screen](#playstation-screen)
 2. [Device management panel](#device-management-panel)
 3. [Pricing logic](#pricing-logic)
-4. [App closed / crashed mid-session](#app-closed--crashed-mid-session)
-5. [Flow diagrams](#flow-diagrams)
-6. [Unconfirmed](#unconfirmed)
+4. [Matches (ماتشات)](#matches-ماتشات)
+5. [Prepaid time, countdown, and alarm (دفع مقدم)](#prepaid-time-countdown-and-alarm-دفع-مقدم)
+6. [App closed / crashed mid-session](#app-closed--crashed-mid-session)
+7. [Flow diagrams](#flow-diagrams)
+8. [Unconfirmed](#unconfirmed)
 
 ---
 
@@ -121,6 +123,17 @@ panel itself). Actions, each followed by `reload()` and
   (`ps_device_management_panel.py:179-190`, `ps_service.py:261-267`). This is
   called out in the file's module docstring as "the one business rule beyond
   plain CRUD" (`ps_device_management_panel.py:1-4`).
+- **حفظ الأسعار** now saves **two pairs of prices in one click**: the
+  hourly rates (`ps_service.set_rates`, unchanged) and the two fixed
+  match prices (`ps_service.set_match_prices`,
+  `ps_device_management_panel.py:172-180`), each in its own `QLineEdit`
+  row (`PS_DEVICE_SINGLE_MATCH_PRICE_LABEL`/`PS_DEVICE_MULTI_MATCH_PRICE_LABEL`,
+  added below the hourly-rate row). The two saves are **not** merged into
+  one audit entry — `set_rates` still logs `"ps_device_rate_changed"` via
+  `audit_repo.log` directly, while `set_match_prices` logs a separate
+  `"ps_match_price_changed"` via `audit_service.log` (WARNING severity,
+  before/after prices in `details`) — see [Matches](#matches-ماتشات)
+  below.
 
 Deactivated devices are excluded from the live grid (`list_devices(conn,
 active_only=True)` in `playstation_screen.py:314`) but still show (with an
@@ -224,6 +237,252 @@ Each stopped leg becomes its own `order_items` row of kind `"ps_time"`
 (`orders_repo.create_order_item(..., "ps_time", ...)`, `ps_service.py:138-141`),
 carrying the already-rounded `price` as both unit price and line total
 (`create_order_item(..., price, 1, price, note, ...)`).
+
+---
+
+## Matches (ماتشات)
+
+A fixed-price "ماتش" line is a **second, independent billing lane per
+device** — it exists alongside (not instead of) the hourly single/multi
+sessions documented above. Each device carries its own
+`single_match_price_piasters`/`multi_match_price_piasters` (migration
+0018), set on the Device management panel (see the "حفظ الأسعار" bullet
+above), completely separate from its hourly rates.
+
+### Billing model
+
+- **ماتش فردي** / **ماتش مشترك** buttons on the device card
+  (`playstation_screen.py`'s `_DeviceCard`, added next to the hourly
+  price label) call `ps_service.add_match(conn, device_id, mode,
+  user_id)` (`ps_service.py:239-291`), which looks up the device's
+  *current* match price for that mode (`_match_price_for_mode`,
+  `ps_service.py:216-217`) and, if it is `> 0`, creates (or bumps) one
+  `order_items` line of `kind='ps_match'` on the device's current order
+  (`orders_service.get_or_create_device_order` — the same lazily-created
+  "device order" every hourly `ps_time` line and plain product line
+  already shares). If the price is `0` (unset), the button is shown
+  **disabled** with a tooltip (`ar.PS_ERROR_MATCH_PRICE_NOT_SET`) rather
+  than raising only on click — mirroring how an unset hourly rate
+  disables the start buttons.
+- **Never triggers the per-visit minimum and never rounds.**
+  `pricing.py`'s `billed_minutes_for_session`/`ps_price` rules apply only
+  to `ps_time` sessions; a match is billed at its exact snapshot price —
+  `qty x price` as the line total — with zero `actual_minutes`/
+  `billed_minutes` and **no `ps_sessions` row at all** (it has its own
+  table, `ps_matches` — see `12-database.md`). The module-section
+  comment above `ps_service.add_match` states this plainly: "fixed
+  price, no minimum, no rounding, zero minutes" (`ps_service.py:213`).
+- **Merge rule**: pressing the same mode button again, at the device's
+  *current* price, bumps the existing active line's `order_items.qty`
+  by 1 (`ps_matches_repo.find_active_line`, keyed on `(order_id,
+  device_id, mode, price_snapshot_piasters)`, backed by a matching
+  unique partial index `idx_ps_matches_active_line` — migration
+  0018) instead of creating a second line. If the device's match price
+  for that mode changed since an earlier line was added, the next press
+  starts a **separate** new line at the new price — each line's
+  `price_snapshot_piasters` is frozen at creation time, the same
+  snapshot discipline as `ps_sessions.rate_snapshot_piasters_per_hour`.
+- **Live count**: `ps_service.match_counts_for_order` (`ps_service.py:225-236`)
+  sums each active line's `order_items.qty` (not a row count) per mode
+  and is shown on the device card as `ar.PS_MATCH_COUNTS_LABEL`
+  ("ماتشات: فردي N — مشترك M"), and again in reports/closing text as the
+  same per-device and grand-total breakdown — see
+  `09-closing-backup-reports.md`.
+
+### Device-level prices
+
+Both match prices live on `ps_devices` (`single_match_price_piasters`,
+`multi_match_price_piasters`, migration 0018) and are owner-set from
+`PsDeviceManagementPanel` — see the "حفظ الأسعار" bullet in
+[Device management panel](#device-management-panel) above for exactly
+how the save/audit split works.
+
+### Merge rule / removal (owner-PIN)
+
+Removing a match line, from the cart (`CartPanel._on_remove_match`,
+`cart_panel.py:268-291`), always asks for confirmation first
+(`ar.POS_REMOVE_MATCH_CONFIRM_TITLE`, with
+`POS_REMOVE_MATCH_LINE_CONFIRM_MESSAGE` for the whole line or
+`POS_REMOVE_MATCH_ONE_CONFIRM_MESSAGE` for one unit off a multi-qty
+line), then requires **owner PIN approval for a non-owner requester**
+(`ask_for_owner_pin`) before calling `ps_service.remove_match`
+(`ps_service.py:294-343`) — **the exact same approval mechanism as
+removing a `ps_time` line**, never self-approved by a cashier regardless
+of quantity. Unlike a `ps_time` line (only ever removable whole), a
+match line supports **partial removal**: its own "−" button removes one
+unit at a time (`qty_to_remove=1`); its "حذف" button removes the whole
+line (`qty_to_remove=item["qty"]`). Removing the line's last unit marks
+its `ps_matches` row voided (`ps_matches_repo.mark_voided` — never
+deleted, same discipline as `ps_sessions_repo.mark_voided`) and deletes
+the `order_items` row; removing fewer units just shrinks the line's
+qty/total in place.
+
+Cost/reporting notes, for completeness: `stock_service.
+apply_sale_deductions` sets `cost_at_sale_piasters = 0` for a `ps_match`
+line (no stock, no per-hour electricity/wear cost — that only applies to
+billed *time*, `stock_service.py:211-215`); `reports_repo.
+list_ps_match_rows` / `report_service._aggregate_ps_matches` fold match
+revenue **into** each device's PS revenue while leaving its `minutes`
+untouched (a match always adds 0 PS hours) — full figures in
+`09-closing-backup-reports.md` and `12-database.md`.
+
+---
+
+## Prepaid time, countdown, and alarm (دفع مقدم)
+
+A customer pays a fixed amount **up front**; it converts to minutes at
+the device's *current* hourly rate for the chosen mode, runs a
+persisted countdown on the device card (and a top-of-window banner), and
+sounds an alarm once time is up. This is a **third** PlayStation billing
+lane (alongside hourly sessions and matches), tracked in its own table,
+`ps_prepaid_timers` (migration 0019) — see `12-database.md`.
+
+### The dialog → atomic session + invoice creation
+
+- **ابدأ بمبلغ مدفوع** (`ar.PS_PREPAID_START_BUTTON`, shown only while
+  the device has no running prepaid timer) opens `PsPrepaidDialog`
+  (`ps_prepaid_dialog.py`): a mode combobox (remembers the
+  last-used mode via `settings.ps_prepaid_last_mode`), a free-entry
+  amount field (EGP) plus quick 10/20/30/50/100 EGP buttons, a payment
+  method combobox (نقدي/إنستاباي), a live preview label
+  (`ar.PS_PREPAID_PREVIEW_LABEL`, "= N دقيقة (rate/ساعة)"), and an
+  owner-PIN field shown unconditionally for a non-owner requester (only
+  actually enforced if the resulting minutes fall below
+  `settings.ps_min_minutes` — same "shown unconditionally so the field
+  never surprises the cashier mid-flow" pattern as the discount dialog).
+- Confirming calls `ps_service.start_prepaid_session`
+  (`ps_service.py:516-569`): rejects a rate of 0 for that mode
+  (`DeviceRateNotSetError`), a device already running an hourly session
+  or another prepaid timer (`SessionRunningError`), and an amount that
+  cannot buy even 1 minute at the current rate
+  (`InvalidPrepaidAmountError`, never approvable — unlike the per-visit
+  minimum, which an owner/PIN can override). Minutes are
+  `pricing.minutes_for_amount(amount_piasters, rate) =
+  floor(amount_piasters * 60 / hourly_rate_piasters)` — pure integer
+  math, **never rounded to `rounding_step_egp`** (that only applies to
+  an hourly session's bill).
+- Both the initial start and a later "تمديد بمبلغ" extension go through
+  the same private helper, `_create_prepaid_event`
+  (`ps_service.py:448-513`) — **one atomic transaction**: creates the
+  `ps_prepaid_timers` row (only on the very first event, never on an
+  extension), a dedicated order created **already paid**
+  (`orders_repo.create_order_paid`: `status='paid'` directly, never
+  `'open'` — so it never touches `idx_orders_one_open_per_device`, and
+  the device's normal drinks/matches tab, if any, stays completely
+  independent and separately payable), one `order_items` line of kind
+  `ps_time`, a **terminal** `ps_sessions` row via
+  `ps_sessions_repo.create_prepaid_event` (`is_prepaid=1`,
+  `started_at_utc == stopped_at_utc` == the event's timestamp,
+  `is_final=1`, `actual_minutes == billed_minutes == exactly the
+  minutes this one event bought`), the usual stock-deduction bookkeeping
+  (`stock_service.apply_sale_deductions`), and a cash-drawer entry if
+  paid in cash — all committed together or rolled back together, so a
+  crash partway through can never leave a half-billed timer (verified by
+  `tests/test_ps_prepaid.py`'s simulated-failure case). Because each
+  money event is its own terminal `ps_sessions` row (not a running
+  total updated in place), every *existing* `ps_time` reports/cost query
+  (`reports_repo.list_ps_item_rows`, `stock_service`'s `_ps_item_cost`,
+  …) already picks up prepaid revenue and "PS hours = minutes sold"
+  correctly, summing per row exactly as it always did — **no changes**
+  were needed to any of that aggregation logic.
+
+### Countdown
+
+Remaining/overtime time is **always derived**, never an in-memory
+counter: `pricing.remaining_and_overtime_seconds(started_at,
+planned_minutes, now)` (`pricing.py:50-60`) computes `end_at =
+started_at + planned_minutes` and returns `(max(0, remaining),
+max(0, -remaining))`, where `started_at` is the timer's persisted
+`started_at_utc` and `planned_minutes` is
+`ps_sessions_repo.sum_minutes_for_prepaid_timer` — the sum of
+`actual_minutes` across *every* linked event (the start plus every
+extension) for that timer. This is exact immediately after an app
+restart or a PC reboot, including a timer that is already expired. The
+device card shows it via `_format_mmss_or_hmmss` (`MM:SS`, or
+`H:MM:SS` once past an hour) plus a `QProgressBar` (range 0–1000)
+tracking the elapsed fraction of the planned time.
+
+### Pre-warning
+
+Once per timer, when `remaining_seconds <= settings.ps_prewarn_minutes *
+60` (default 5 minutes; `0` disables it) **and** the timer has not been
+pre-warned yet (`ps_prepaid_timers.prewarned_at_utc IS NULL`): the
+app-level scheduler (see below, and `13-background-timers.md`) plays
+`ps_alarm_sound.play_prewarn()` once (if
+`settings.ps_alarm_sound_enabled`) and marks `prewarned_at_utc`
+(`ps_service.mark_prepaid_prewarned`) so it never repeats for that
+timer — only an extension (which calls
+`ps_prepaid_timers_repo.clear_alarm_state`) can make it eligible to
+pre-warn again, since the countdown then has genuinely fresh remaining
+time.
+
+### Expiry alarm
+
+Once `remaining_seconds <= 0` and the alarm has not been acknowledged
+(`alarm_acknowledged_at_utc IS NULL`, i.e. `prepaid_timer_state`'s
+`should_alarm` is true): the app-level 1-second scheduler
+(`app.py`'s `AppController._on_prepaid_tick`) replays
+`ps_alarm_sound.play_alarm()` every `settings.ps_alarm_repeat_seconds`
+(default 10) and drives two visible things at once — a **non-blocking
+top-of-window banner** (`PrepaidAlarmBanner`, visible from *any* screen,
+not only PlayStation) and, on the device card itself while the
+PlayStation screen is open, a **flashing red background**
+(`QFrame[variant="card"][prepaidAlarm="true"]`, toggled on/off every
+second by `PlaystationScreen._tick` — see `13-background-timers.md`).
+Both surfaces offer the same four resolution actions.
+
+### تم / إنهاء الجلسة / تمديد بمبلغ / كمّل بالساعة
+
+The same four actions appear on both the device card (while expired/
+alarming or while still counting down, per the visibility rules below)
+and the `PrepaidAlarmBanner`:
+
+| Action | Button constant | Service call | Effect |
+|---|---|---|---|
+| تم | `PS_PREPAID_ACK_BUTTON` | `ps_service.acknowledge_prepaid_alarm` | Silences the sound + flashing (shown only while `should_alarm` is true) — the timer stays expired/overtime until actually resolved by one of the next three actions. |
+| إنهاء الجلسة | `PS_PREPAID_STOP_BUTTON` | `ps_service.stop_prepaid_session` | Early/early-or-late stop: what was already paid stays paid (no automatic refund); the reported minutes stay the full planned amount. Only the live countdown stops (`ended_reason='stopped_early'`). Always visible while a timer is running. |
+| تمديد بمبلغ | `PS_PREPAID_EXTEND_BUTTON` | opens `PsPrepaidDialog(is_extend=True)` → `ps_service.extend_prepaid_session` | Another full atomic money event on the **same** timer (mode locked to the timer's own mode, no re-asking) — adds its minutes to the countdown and clears any earlier pre-warning/acknowledgement, since there is now genuinely fresh remaining time. Always visible while a timer is running. |
+| كمّل بالساعة | `PS_PREPAID_CONVERT_BUTTON` | `ps_service.convert_prepaid_to_hourly` | Stops the timer (`ended_reason='converted'`, its sold minutes/price untouched — nothing is re-billed) and starts a normal, **running** hourly `ps_sessions` row in the same mode on the device's own order, with `minimum_waived=True` so the per-visit minimum is never re-applied on top of a visit the prepaid part already satisfied. Shown **only once the timer has actually expired** (`prepaid["is_expired"]`). |
+
+### Mutual exclusion with hourly sessions
+
+A device cannot run an hourly session and a prepaid timer at the same
+time. Since a prepaid timer never creates an `orders`-table "open
+order" of its own (its invoice is already `'paid'`), the normal
+one-open-order-per-device index cannot catch this cross-table conflict
+by itself — so `ps_service` checks `ps_prepaid_timers_repo.
+get_running_timer` explicitly, raising the same `SessionRunningError`
+(via a shared `_prepaid_running_error` helper, `ps_service.py:83-85`),
+in **four** places: `start_session` (can't start hourly while prepaid
+is running), `start_prepaid_session` (can't start prepaid while hourly
+or another prepaid is running), `set_device_active` (can't deactivate a
+device with a running prepaid timer), and `orders_service.move_order`
+(can't move a device's order away while its prepaid timer is running,
+**and** can't move an order *into* a device whose only "busy" signal is
+a prepaid timer with no open order of its own to be caught by the
+existing open-order check).
+
+### Voiding a prepaid invoice
+
+Voiding **any** paid prepaid invoice — the initial start or a later
+extension — via `orders_service.void()` also stops **the whole timer**
+(`ended_reason='voided'`) and, if it was paid in cash, reverses the
+original drawer entry with a `TYPE_REFUND` entry, logging a dedicated
+`"ps_prepaid_voided"` audit entry (CRITICAL severity) in addition to the
+normal `"order_voided"` entry. **There is no partial void**: voiding one
+extension's invoice stops the entire timer, not just that one event —
+the code explicitly calls this out as out of scope
+(`orders_service.py`, comment above the void-time prepaid handling).
+
+### Settings
+
+Four settings govern this feature, all seeded by migration 0019 and
+owner-editable on the General settings tab — see `10-settings.md` for
+the full field table: `ps_alarm_sound_enabled` (default `"1"`),
+`ps_prewarn_minutes` (default `"5"`), `ps_alarm_repeat_seconds` (default
+`"10"`), and `ps_prepaid_last_mode` (default `"single"`, set
+programmatically by the dialog itself, not exposed as a General-tab
+field).
 
 ---
 
@@ -346,6 +605,41 @@ flowchart TD
         F2 -- Yes --> G2[TableBusyError / DeviceBusyError -- never merges]
         F2 -- No --> H2[Order's table_id/device_id updated to target]
     end
+```
+
+### Prepaid time lifecycle (دفع مقدم)
+
+```mermaid
+flowchart TD
+    A[Cashier clicks ابدأ بمبلغ مدفوع] --> B[PsPrepaidDialog: mode, amount, payment method]
+    B --> C[ps_service.start_prepaid_session]
+    C --> D{Rate set, no running hourly/prepaid, amount buys >= 1 minute?}
+    D -- No --> E[Error shown inline -- nothing written]
+    D -- Yes --> F[_create_prepaid_event: ONE transaction]
+    F --> G[ps_prepaid_timers row created, status=running]
+    F --> H[orders_repo.create_order_paid -- status='paid' directly]
+    F --> I[order_items line kind=ps_time + terminal ps_sessions row, is_prepaid=1]
+    F --> J[stock deductions + cash-drawer entry if cash]
+    J --> K[conn.commit -- all-or-nothing]
+    K --> L[audit_repo.log ps_prepaid_started + bus.notify]
+    L --> M[Device card shows live countdown from started_at_utc + planned_minutes]
+
+    M --> N{remaining_seconds <= prewarn_minutes * 60?}
+    N -- Yes, once --> O[play_prewarn sound + mark_prepaid_prewarned]
+    N -- No --> M
+    O --> M
+
+    M --> P{remaining_seconds <= 0?}
+    P -- No --> M
+    P -- Yes --> Q[should_alarm=true: banner + flashing card + repeating play_alarm sound]
+
+    Q --> R{Cashier/owner action}
+    R -- تم --> S[acknowledge_prepaid_alarm -- silences sound/flash, timer stays expired]
+    S --> Q
+    R -- إنهاء الجلسة --> T[stop_prepaid_session -- countdown stops, amount paid stays paid]
+    R -- تمديد بمبلغ --> U[extend_prepaid_session -- another atomic money event on the SAME timer]
+    U --> V[clear_alarm_state: prewarn/ack reset] --> M
+    R -- كمّل بالساعة --> W[convert_prepaid_to_hourly -- timer stopped, normal running hourly session started, minimum_waived=true]
 ```
 
 ---

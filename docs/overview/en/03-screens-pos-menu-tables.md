@@ -77,6 +77,47 @@ removed again).
 | Discount request (from `CartPanel`) | `_on_discount_requested` | opens `DiscountDialog` (no-op if no order) |
 | "رجوع" (Back) | `_on_back_to_chooser` | `leave_screen()` (sweep) then shows chooser |
 
+### Back navigation (arrow button, "رجوع", Esc)
+
+`PosScreen` remembers which screen the working page was opened **from**
+in `self._came_from` (`pos_screen.py:57-61`) — a plain string key
+(`"tables"` / `"playstation"` / `"daily_stats"`, i.e. the dashboard) or
+`None` if it was opened from this screen's own chooser grid. It is set
+by `open_table()`, `open_order()`, and `start_takeaway_pending()`, each
+taking an optional `came_from` parameter (`pos_screen.py:111-147,
+226-231`), and is wired per-origin inside `MainWindow._build_screens`
+(`main_window.py:169-205`): the Tables/PlayStation screens and the
+dashboard's open-orders cards each connect through a small lambda that
+passes their own screen key (note: the dashboard's key is
+`"daily_stats"`, not `"dashboard"`, matching its entry in
+`self._screens`).
+
+Three triggers all funnel into the same `PosScreen.go_back()`
+(`pos_screen.py:260-267`): the new back-arrow button
+(`ar.POS_BACK_ARROW_GLYPH = "→"`, added first in the header's
+`QHBoxLayout` so RTL mirroring puts it at the top-start corner), the
+existing "رجوع" text button, and Esc — wired in
+`MainWindow.keyPressEvent` (`main_window.py:281-300`) via a
+`keyPressEvent` override (not a `QShortcut`, so it fires
+deterministically regardless of window-manager focus quirks) that is
+suppressed while a modal dialog is open or a `QLineEdit`/`QTextEdit`/
+`QPlainTextEdit` has focus (`main_window.py:302-316`), and only acts
+while `PosScreen.is_on_working_page()` is true.
+
+`go_back()` → `_on_back_to_chooser()` (`pos_screen.py:269-280`) always
+shows this screen's own chooser page first — a safe default that needs
+no validation of the origin — then emits `back_requested` with the
+captured `came_from` key (`""` if there was none). `MainWindow.
+_on_pos_back_requested` (`main_window.py:229-239`) additionally
+navigates the sidebar/content stack to that screen **only if the key
+still names a screen currently present in `self._screens`** — if the
+origin screen is gone (e.g. hidden by a role change) or was never set,
+the user is simply left on the already-showing POS chooser, which is
+the documented fallback. This also runs after a successful pay or
+cancel (both fall through to `go_back()`), so the origin is correctly
+cleared on every exit from the working page, not only on an explicit
+back click.
+
 ### Empty / error states
 
 - **No free tables**: chooser grid is simply empty (no explicit empty-state message found in code — see Unconfirmed).

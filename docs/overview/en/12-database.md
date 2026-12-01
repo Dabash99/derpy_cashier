@@ -18,7 +18,7 @@ modules under `derby/core/db/`; feature code never writes raw SQL itself.
 
 ## Migration history
 
-17 migrations total (`derby/core/db/migrations.py:MIGRATIONS`), applied in
+19 migrations total (`derby/core/db/migrations.py:MIGRATIONS`), applied in
 order by `run_pending_migrations`, each wrapped in its own `BEGIN`/`COMMIT`
 and recorded by bumping `PRAGMA user_version` to the migration's 1-based
 index. The file's own rule, stated in its module docstring and in
@@ -45,14 +45,19 @@ early in development (see below).
 | 0015 | `_migration_0015_customers_credit` | Creates `customers`, `customer_ledger`, `extra_drawer_entries`; **adds `orders.customer_id`**; 4 indexes; seeds 3 settings | Mixed: additive tables + evolves `orders` |
 | 0016 | `_migration_0016_extras` | Creates `discount_presets`; **adds `stock_items.target_qty`**; 1 index; seeds 10 settings (alert toggles/thresholds) | Mixed: additive table + evolves `stock_items` |
 | 0017 | `_migration_0017_window_fullscreen` | Seeds `window_fullscreen` setting only — no schema change | Data-only (settings seed) |
+| 0018 | `_migration_0018_ps_matches` | **Adds to `ps_devices`**: `single_match_price_piasters`, `multi_match_price_piasters`; creates `ps_matches`; 1 index + 1 unique partial index; **rebuilds `order_items`** (SQLite cannot `ALTER` a `CHECK` constraint) to widen `kind`'s CHECK to include `'ps_match'` and add the new nullable `ps_match_id` column, in the same rebuild — copies every existing row across, drops the old table, renames the new one | Mixed: additive table (`ps_matches`) + evolves `ps_devices` (new columns) + rebuilds `order_items` (CHECK widened + new column) |
+| 0019 | `_migration_0019_ps_prepaid` | Creates `ps_prepaid_timers`; 1 index + 1 unique partial index; **adds to `ps_sessions`**: `is_prepaid`, `prepaid_timer_id`, `prepaid_event_kind`, `minimum_waived`; 1 index; seeds 4 settings (`ps_alarm_sound_enabled`, `ps_prewarn_minutes`, `ps_alarm_repeat_seconds`, `ps_prepaid_last_mode`) | Mixed: additive table (`ps_prepaid_timers`) + evolves `ps_sessions` (new columns) + settings seed |
 
 Migrations that **evolve** a table created by an earlier migration (new
 column, new index, new trigger, or a backfill of existing rows), rather
 than only creating new tables, are: 0004, 0005 (index only), 0008, 0009,
-0010, 0011, 0012, 0013, 0014, 0015, 0016. Migrations that are **purely
-additive** (new tables/indexes only, no touch to a prior table's shape):
-0001, 0002, 0003, 0006, 0007. Migration 0017 touches no schema at all,
-only `settings` data.
+0010, 0011, 0012, 0013, 0014, 0015, 0016, 0018, 0019. Migrations that are
+**purely additive** (new tables/indexes only, no touch to a prior
+table's shape): 0001, 0002, 0003, 0006, 0007. Migration 0017 touches no
+schema at all, only `settings` data. Migration 0018 is the only one that
+**rebuilds** a table outright (`order_items`) rather than evolving it
+with `ALTER TABLE`, because SQLite has no `ALTER`-time way to widen a
+`CHECK` constraint.
 
 ## Tables by migration, in full
 
@@ -176,10 +181,12 @@ migration added which column.
   `..._update` abort if both `table_id` and `device_id` are set — an
   order is exactly one of dine-in table, PS device, or takeaway (both NULL).
 
-**`order_items`**
+**`order_items`** (`kind` CHECK widened at 0018 — see that migration's
+note on why it required a full table rebuild rather than a plain
+`ALTER TABLE`)
 - `id` INTEGER PK AUTOINCREMENT
 - `order_id` INTEGER NOT NULL → `orders.id`
-- `kind` TEXT NOT NULL CHECK IN ('product','ps_time')
+- `kind` TEXT NOT NULL CHECK IN ('product','ps_time','ps_match') (widened from `('product','ps_time')` by 0018)
 - `product_id` INTEGER → `products.id`
 - `name_snapshot` TEXT NOT NULL
 - `unit_price_snapshot_piasters` INTEGER NOT NULL
@@ -188,7 +195,8 @@ migration added which column.
 - `note` TEXT
 - `created_at_utc` TEXT NOT NULL
 - Later additions: `ps_session_id` INTEGER → `ps_sessions.id` (0004),
-  `cost_at_sale_piasters` INTEGER (0009)
+  `cost_at_sale_piasters` INTEGER (0009), `ps_match_id` INTEGER →
+  `ps_matches.id` (0018)
 - Index: `idx_order_items_order_id`
 
 **`order_item_addons`**
@@ -202,16 +210,18 @@ Seeds: `settings.next_invoice_no = '1'`; 3 default tables (`ترابيزة 1-3`)
 
 ### Migration 0004 — playstation
 
-**`ps_devices`** (see migration 0009 for the column added after)
+**`ps_devices`** (see migrations 0009/0018 for the columns added after)
 - `id` INTEGER PK AUTOINCREMENT
 - `name` TEXT NOT NULL
 - `single_rate_piasters_per_hour` INTEGER NOT NULL DEFAULT 0
 - `multi_rate_piasters_per_hour` INTEGER NOT NULL DEFAULT 0
 - `sort_order` INTEGER NOT NULL DEFAULT 0
 - `is_active` INTEGER NOT NULL DEFAULT 1
-- Later addition: `hourly_cost_piasters` INTEGER NOT NULL DEFAULT 0 (0009)
+- Later additions: `hourly_cost_piasters` INTEGER NOT NULL DEFAULT 0
+  (0009), `single_match_price_piasters` INTEGER NOT NULL DEFAULT 0 (0018),
+  `multi_match_price_piasters` INTEGER NOT NULL DEFAULT 0 (0018)
 
-**`ps_sessions`**
+**`ps_sessions`** (see migration 0019 for the columns added after)
 - `id` INTEGER PK AUTOINCREMENT
 - `device_id` INTEGER NOT NULL → `ps_devices.id`
 - `order_id` INTEGER NOT NULL → `orders.id`
@@ -229,7 +239,13 @@ Seeds: `settings.next_invoice_no = '1'`; 3 default tables (`ترابيزة 1-3`)
 - `stopped_by` INTEGER → `users.id`
 - `voided_at_utc` TEXT
 - `voided_by` INTEGER → `users.id`
-- Indexes: `idx_ps_sessions_device_stopped`, `idx_ps_sessions_order_id`
+- Later additions (0019, PlayStation prepaid time): `is_prepaid` INTEGER
+  NOT NULL DEFAULT 0, `prepaid_timer_id` INTEGER →
+  `ps_prepaid_timers.id`, `prepaid_event_kind` TEXT CHECK IN
+  ('start','extend') OR NULL, `minimum_waived` INTEGER NOT NULL DEFAULT 0
+  (used only by "كمّل بالساعة" — see `04-playstation.md`)
+- Indexes: `idx_ps_sessions_device_stopped`, `idx_ps_sessions_order_id`,
+  `idx_ps_sessions_prepaid_timer_id` (0019)
 - Unique partial index: one running session per device
   (`idx_ps_sessions_one_running_per_device`, `stopped_at_utc IS NULL`)
 
@@ -599,6 +615,81 @@ seeds 10 alert-related settings.
 
 No schema change — seeds `settings.window_fullscreen = '0'` only.
 
+### Migration 0018 — ps_matches
+
+Adds `ps_devices.single_match_price_piasters` /
+`multi_match_price_piasters` (see migration 0004's table above).
+
+**`ps_matches`**
+- `id` INTEGER PK AUTOINCREMENT
+- `device_id` INTEGER NOT NULL → `ps_devices.id`
+- `order_id` INTEGER NOT NULL → `orders.id`
+- `mode` TEXT NOT NULL CHECK IN ('single','multi')
+- `price_snapshot_piasters` INTEGER NOT NULL
+- `device_name_snapshot` TEXT NOT NULL
+- `order_item_id` INTEGER → `order_items.id`
+- `created_by` INTEGER NOT NULL → `users.id`
+- `created_at_utc` TEXT NOT NULL
+- `voided_at_utc` TEXT
+- `voided_by` INTEGER → `users.id`
+- Index: `idx_ps_matches_order_id`
+- Unique partial index: one active (non-voided) line per
+  order/device/mode/price (`idx_ps_matches_active_line`, `(order_id,
+  device_id, mode, price_snapshot_piasters) WHERE voided_at_utc IS
+  NULL`) — the merge key `ps_matches_repo.find_active_line` looks up
+  before bumping an existing line's `order_items.qty` instead of
+  creating a new row (see `04-playstation.md`'s Matches section)
+
+Also **rebuilds `order_items`** (see migration 0003's table above for
+its final shape): SQLite cannot `ALTER` a `CHECK` constraint, so
+`order_items.kind`'s CHECK is widened to add `'ps_match'` by creating
+`order_items_new` with the new shape (also adding the new, nullable
+`ps_match_id` column in the same pass), copying every existing row
+across column-by-column, dropping the old `order_items`, renaming the
+new table into place, and recreating `idx_order_items_order_id`.
+
+### Migration 0019 — ps_prepaid
+
+Adds to `ps_sessions`: `is_prepaid`, `prepaid_timer_id`,
+`prepaid_event_kind`, `minimum_waived` (see migration 0004's table
+above).
+
+**`ps_prepaid_timers`**
+- `id` INTEGER PK AUTOINCREMENT
+- `device_id` INTEGER NOT NULL → `ps_devices.id`
+- `mode` TEXT NOT NULL CHECK IN ('single','multi')
+- `device_name_snapshot` TEXT NOT NULL
+- `started_at_utc` TEXT NOT NULL
+- `status` TEXT NOT NULL CHECK IN ('running','stopped') DEFAULT 'running'
+- `ended_reason` TEXT CHECK IN ('stopped_early','converted','voided') OR NULL
+- `prewarned_at_utc` TEXT
+- `alarm_acknowledged_at_utc` TEXT
+- `stopped_at_utc` TEXT
+- `stopped_by` INTEGER → `users.id`
+- `started_by` INTEGER NOT NULL → `users.id`
+- `created_at_utc` TEXT NOT NULL
+- Index: `idx_ps_prepaid_timers_device_id`
+- Unique partial index: one running timer per device
+  (`idx_ps_prepaid_timers_one_running_per_device`, `status = 'running'`
+  — the prepaid-time analogue of `ps_sessions`'
+  `idx_ps_sessions_one_running_per_device` above; a device can have at
+  most one running `ps_sessions` row **and** at most one running
+  `ps_prepaid_timers` row at the same time, but never both at once —
+  enforced in code, not by a cross-table constraint, since SQLite has
+  no way to express that across two tables)
+
+A `ps_prepaid_timers` row is never deleted — it is only ever marked
+`stopped` with an `ended_reason`, the same "never delete, mark instead"
+discipline `ps_sessions`/`ps_matches` use. Each money event on a timer
+(the initial start, or a later "تمديد بمبلغ" extension) is its own
+**separate**, terminal `ps_sessions` row (`is_prepaid=1`,
+`prepaid_timer_id` pointing back at this table, `prepaid_event_kind`
+`'start'` or `'extend'`) rather than a running total kept on this table
+— see `04-playstation.md`'s Prepaid time section for the full reasoning
+and the countdown math. Seeds 4 settings: `ps_alarm_sound_enabled`
+(`"1"`), `ps_prewarn_minutes` (`"5"`), `ps_alarm_repeat_seconds`
+(`"10"`), `ps_prepaid_last_mode` (`"single"`).
+
 ## ER diagram
 
 Grouped for readability: menu/catalog, cashier/orders, PlayStation,
@@ -608,7 +699,10 @@ shown with their real foreign keys. `settings`, `audit_log`,
 `supplies`, `purchases`/`purchase_lines`, `drawer_counts`, and
 `extra_drawer_entries` are simplified or omitted from the diagram body
 where they would only add clutter without a central FK story; their
-columns are fully documented above.
+columns are fully documented above. `PS_MATCHES` and
+`PS_PREPAID_TIMERS` (migrations 0018/0019) are included in full, since
+they are new, central to the PlayStation feature area, and have real
+foreign keys worth showing.
 
 ```mermaid
 erDiagram
@@ -631,6 +725,13 @@ erDiagram
     PS_DEVICES ||--o{ PS_SESSIONS : "device_id"
     ORDERS ||--o{ PS_SESSIONS : "order_id"
     PS_SESSIONS ||--o| ORDER_ITEMS : "order_item_id / ps_session_id"
+
+    PS_DEVICES ||--o{ PS_MATCHES : "device_id"
+    ORDERS ||--o{ PS_MATCHES : "order_id"
+    PS_MATCHES ||--o| ORDER_ITEMS : "order_item_id / ps_match_id"
+
+    PS_DEVICES ||--o{ PS_PREPAID_TIMERS : "device_id"
+    PS_PREPAID_TIMERS ||--o{ PS_SESSIONS : "prepaid_timer_id (one terminal row per money event)"
 
     CUSTOMERS ||--o{ ORDERS : "customer_id (credit sale)"
     CUSTOMERS ||--o{ CUSTOMER_LEDGER : "customer_id"
@@ -685,6 +786,7 @@ erDiagram
         string kind
         int product_id FK
         int ps_session_id FK
+        int ps_match_id FK
         int line_total_piasters
         int cost_at_sale_piasters
     }
@@ -727,6 +829,8 @@ erDiagram
         int single_rate_piasters_per_hour
         int multi_rate_piasters_per_hour
         int hourly_cost_piasters
+        int single_match_price_piasters
+        int multi_match_price_piasters
     }
     PS_SESSIONS {
         int id PK
@@ -736,6 +840,25 @@ erDiagram
         int actual_minutes
         int billed_minutes
         int order_item_id FK
+        int is_prepaid
+        int prepaid_timer_id FK
+    }
+    PS_MATCHES {
+        int id PK
+        int device_id FK
+        int order_id FK
+        string mode
+        int price_snapshot_piasters
+        int order_item_id FK
+        string voided_at_utc
+    }
+    PS_PREPAID_TIMERS {
+        int id PK
+        int device_id FK
+        string mode
+        string started_at_utc
+        string status
+        string ended_reason
     }
     CUSTOMERS {
         int id PK
@@ -852,6 +975,8 @@ they are real importers in the grep evidence).
 | `orders`, `order_items`, `order_item_addons` | `orders_repo.py` | closing, customers, dashboard, inventory, playstation, pos, reports, shifts, tables |
 | `ps_devices` | `ps_devices_repo.py` | closing, dashboard, inventory, playstation, pos, tables |
 | `ps_sessions` | `ps_sessions_repo.py` | customers, dashboard, inventory, playstation, pos, reports |
+| `ps_matches` | `ps_matches_repo.py` | playstation |
+| `ps_prepaid_timers` | `ps_prepaid_timers_repo.py` | playstation, pos, reports |
 | `expense_categories` | `expense_categories_repo.py` | employees, expenses, inventory, reports, supplies |
 | `recurring_expenses` | `recurring_expenses_repo.py` | expenses |
 | `expenses` | `expenses_repo.py` | expenses, inventory, reports |

@@ -44,31 +44,50 @@ and are only described by name here.
 ## General settings tab
 
 `GeneralSettingsForm` (`derby/features/settings/general_settings_form.py`)
-is a `QFormLayout` of five fields plus one instant toggle. All five
+is a `QFormLayout` of eight fields plus one instant toggle. All eight
 form fields share one "حفظ" button; the fullscreen checkbox saves
 immediately on toggle, independent of that button.
 
 | Field (label) | Settings key | Control | Range/format | Default |
 |---|---|---|---|---|
 | `SETTINGS_CAFE_NAME_LABEL` | `cafe_name` | `QLineEdit` | free text | `""` |
-| `SETTINGS_CLOSE_TIME_LABEL` | `business_close_time` | `QLineEdit`, placeholder `23:59` | `HH:MM`, validated by `_CLOSE_TIME_PATTERN = r"^([01]\d|2[0-3]):([0-5]\d)$"` (`general_settings_form.py:23`) | `"23:59"` |
+| `SETTINGS_CLOSE_TIME_LABEL` | `business_close_time` | `QLineEdit`, placeholder `23:59` | `HH:MM`, validated by `_CLOSE_TIME_PATTERN = r"^([01]\d|2[0-3]):([0-5]\d)$"` (`general_settings_form.py:24`) | `"23:59"` |
 | `SETTINGS_PS_MIN_MINUTES_LABEL` | `ps_min_minutes` | `QSpinBox` | 1–180 | `"30"` |
 | `SETTINGS_ROUNDING_STEP_LABEL` | `rounding_step_egp` | `QSpinBox` | 1–100 | `"5"` |
+| `SETTINGS_PS_ALARM_SOUND_LABEL` | `ps_alarm_sound_enabled` | `QCheckBox` (PlayStation prepaid-time alarm sound, Part D) | `"1"`/`"0"` | `"1"` |
+| `SETTINGS_PS_PREWARN_MINUTES_LABEL` | `ps_prewarn_minutes` | `QSpinBox` | 0–60 (`0` disables the pre-warning) | `"5"` |
+| `SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL` | `ps_alarm_repeat_seconds` | `QSpinBox` | 3–120 | `"10"` |
 | `SETTINGS_AUTO_LOCK_LABEL` | `auto_lock_minutes` | `QSpinBox` | 1–120 | `"10"` |
 | `SETTINGS_FULLSCREEN_LABEL` | `window_fullscreen` | `QCheckBox`, saved+emitted on toggle, **not** gated by the save button | `"1"`/`"0"` | not in `DEFAULTS`; read as `"0"` via `.get(...) == "1"` fallback |
 
-`_on_save` (`general_settings_form.py:109-132`):
+All eight non-instant fields — including the three new PlayStation
+prepaid-alarm ones — are **owner-only**, same as every other field on
+this tab: the whole `SettingsScreen` (and therefore every tab on it) is
+reachable only via `permissions.can_access_settings` (owner-only — see
+[Settings screen layout](#settings-screen-layout) above and
+`02-users-permissions.md`); there is no separate, finer-grained
+permission check for these three fields specifically.
+
+`_on_save` (`general_settings_form.py:127-159`):
 1. Validates `business_close_time` against `_CLOSE_TIME_PATTERN`; on
    failure shows `ar.SETTINGS_ERROR_INVALID_TIME` and saves nothing.
-2. Snapshots `settings_repo.get_all` as `before`, writes all five keys via
-   `settings_repo.set_value`, re-reads as `after`.
-3. Diffs only the five keys in `_AUDITED_KEYS` (`general_settings_form.py:24-30`
+2. Snapshots `settings_repo.get_all` as `before`, writes all eight keys
+   via `settings_repo.set_value`, re-reads as `after`.
+3. Diffs only the eight keys in `_AUDITED_KEYS` (`general_settings_form.py:25-34`
    — `cafe_name`, `business_close_time`, `ps_min_minutes`,
-   `rounding_step_egp`, `auto_lock_minutes`; **not** `window_fullscreen`,
-   which is audited nowhere) and, if any changed, calls
-   `audit_service.log(conn, "settings_changed", user=user,
+   `rounding_step_egp`, `auto_lock_minutes`, `ps_alarm_sound_enabled`,
+   `ps_prewarn_minutes`, `ps_alarm_repeat_seconds`; **not**
+   `window_fullscreen`, which is audited nowhere) and, if any changed,
+   calls `audit_service.log(conn, "settings_changed", user=user,
    entity_type="settings", details=changed)` with before/after pairs.
-4. Emits `saved` (which also triggers `UpdateCheckPanel.reload`).
+4. If any of the three PlayStation prepaid-alarm keys changed, also
+   calls `bus.notify()` directly (`general_settings_form.py:151-156`) —
+   `AppController`'s prepaid scheduler (`app.py`) only re-reads
+   `ps_alarm_sound_enabled`/`ps_prewarn_minutes`/`ps_alarm_repeat_seconds`
+   on `bus.changed`/startup, never on its own per-second tick (see
+   `13-background-timers.md`), so this nudges it immediately rather than
+   waiting for the next unrelated PlayStation write.
+5. Emits `saved` (which also triggers `UpdateCheckPanel.reload`).
 
 `whatsapp_number` and the two backup folders were deliberately **not**
 put on this tab — the module docstring/comment explains they live on the
@@ -98,6 +117,17 @@ Where each general-tab setting is actually read elsewhere in the app
 - **`rounding_step_egp`** — PlayStation per-line rounding step (see
   CLAUDE.md's PlayStation pricing rule), read in
   `playstation/ps_service.py:33` (multiplied by 100 to piasters).
+- **`ps_alarm_sound_enabled`** / **`ps_prewarn_minutes`** /
+  **`ps_alarm_repeat_seconds`** — all three are read together, only by
+  `app.py`'s `AppController._refresh_prepaid_cache`
+  (`app.py:209-227`), which caches them for its 1-second prepaid-alarm
+  scheduler so that scheduler's own tick never re-reads `settings_repo`
+  (see `04-playstation.md`'s Prepaid time section and
+  `13-background-timers.md`). The cache (and therefore these three
+  values as seen by the running scheduler) only refreshes on
+  `bus.changed`/app startup — `_on_save`'s explicit `bus.notify()` for
+  these three keys (see above) is what makes a saved change take effect
+  immediately rather than on the next unrelated PlayStation write.
 - **`auto_lock_minutes`** — idle-lock timeout, read once at shell startup
   into `self._idle_timer.set_timeout_minutes(...)`
   (`shell/main_window.py:107`) — changing it on the Settings screen does
@@ -216,7 +246,7 @@ same click; the backup directory passed in is
 
 ## Full settings table
 
-Every key in `settings_repo.DEFAULTS` (`derby/core/db/settings_repo.py:16-51`),
+Every key in `settings_repo.DEFAULTS` (`derby/core/db/settings_repo.py:16-56`),
 its default, and where it is set/read. "Set via UI" blank means it has no
 exposed editor on the General tab (either edited on another tab, not
 re-read for this document, or not exposed in the UI at all).
@@ -228,6 +258,10 @@ re-read for this document, or not exposed in the UI at all).
 | `ps_min_minutes` | `"30"` | General tab | `playstation/ps_service.py:29` |
 | `rounding_step_egp` | `"5"` | General tab | `playstation/ps_service.py:33` |
 | `ps_long_session_hours` | `"6"` | not on General tab; no editor found in files read for this doc | `playstation/ps_service.py:37` (converted to seconds: `* 3600`) |
+| `ps_alarm_sound_enabled` | `"1"` | General tab | `app.py:220` (`AppController._refresh_prepaid_cache`) — see [General settings tab](#general-settings-tab) |
+| `ps_prewarn_minutes` | `"5"` | General tab | `app.py:221`, also `ps_prepaid_dialog.py` (`ps_service.min_minutes`/preview, unrelated read) |
+| `ps_alarm_repeat_seconds` | `"10"` | General tab | `app.py:222` |
+| `ps_prepaid_last_mode` | `"single"` | not on General tab — set programmatically by `ps_prepaid_dialog.py` itself (remembers the last-used mode, never shown as an editable field) | `ps_prepaid_dialog.py` (read when the dialog opens, written on confirm) |
 | `whatsapp_number` | `""` | Closing/Backup tab (not re-read) | `closing/closing_banner.py:95`, `customers/customers_screen.py` (via WhatsApp hand-off), `supplies/supplies_screen.py:258` |
 | `backup_folder_primary` | lazily resolved to `default_backup_dir()` at `ensure_defaults()` time, not a static string | Closing/Backup tab (not re-read) | `app.py:222`, `closing/closures_list_dialog.py:107`, `go_live_cleanup_dialog.py:61` |
 | `backup_folder_secondary` | `""` | Closing/Backup tab (not re-read) | `closing/closures_list_dialog.py:108`, `dashboard/alerts_service.py:94` |

@@ -110,11 +110,21 @@ progressively less detail — first dropping items beyond the top 3,
 then dropping per-device PlayStation detail — but the totals line is
 never dropped. Sections, in order: header (cafe name + weekday date),
 day summary (invoice count, net sales, payment-method split, discounts,
-top items, PlayStation revenue/hours, expenses, gross/net profit,
-waste cost, "net of the day"), month-to-date summary, and a warnings
-block (open orders/running sessions, locations left over from a
-previous day, low stock count, drawer count difference, backup status
-line).
+top items, PlayStation revenue/hours — with, when `show_ps_detail` is
+still on, a per-device "ماتشات: فردي N (revenue) — مشترك M (revenue) —
+إجمالي" line right under any device that has match activity, plus one
+more such line for the day's grand total across all devices —
+expenses, gross/net profit, waste cost, "net of the day"),
+month-to-date summary, and a warnings block (open orders/running
+sessions, a **separate** "⏱ فيه N عداد دفع مقدم شغال"
+(`ar.CLOSING_PREPAID_RUNNING_WARNING`) line for any still-running
+PlayStation prepaid timers, locations left over from a previous day,
+low stock count, drawer count difference, backup status line). The
+prepaid-timers warning is deliberately **not** folded into the "open
+orders/running sessions" line above it: per the code comment
+(`closing_text.py:120-125`), a running prepaid timer is normal/expected
+(the customer may still be playing) rather than something the cashier
+forgot to stop.
 
 ### Viewing / history
 
@@ -262,11 +272,18 @@ for the selected range and re-renders: five primary stat tiles (net
 sales, discounts, invoice count, average invoice, average/day), two
 secondary tiles (expenses, profit), payment-methods table, a top-items
 table (qty/revenue toggle, marked "gross" via
-`ar.REPORTS_TOP_ITEMS_GROSS_NOTE`), sales-by-category, PlayStation per
-device + a cafe-vs-PS revenue-share label, expenses-by-category, a
-per-day table, and a Phase-9 "profit" block (COGS, gross profit,
-operating expenses, net profit, food/drinks revenue, PS revenue, waste
-cost, top-by-profit, low-margin items).
+`ar.REPORTS_TOP_ITEMS_GROSS_NOTE`), sales-by-category, a PlayStation
+per-device table (device, revenue, hours, and now a fourth "الماتشات"
+column — `ar.REPORTS_COLUMN_MATCHES` — showing that device's
+`ar.REPORTS_PS_MATCH_CELL` cell: single/multi match counts + revenue)
+plus a cafe-vs-PS revenue-share label, a grand-total match-revenue
+label (`ar.REPORTS_PS_MATCH_TOTAL_LABEL`) and a prepaid-sessions-count
+label (`ar.REPORTS_PS_PREPAID_COUNT_LABEL`, counting only each prepaid
+timer's *start* event — an extension never counts as a second
+"session"), expenses-by-category, a per-day table, and a Phase-9
+"profit" block (COGS, gross profit, operating expenses, net profit,
+food/drinks revenue, PS revenue, waste cost, top-by-profit, low-margin
+items).
 
 ### Figures and formulas — `report_service.py:build_report()`
 
@@ -277,7 +294,9 @@ module docstring and the actual SQL/aggregation:
 |---|---|---|
 | Sales (invoice_count, net_sales) | Only `status = 'paid'` orders (void/cancelled excluded); net sales = `SUM(total_piasters)` (after each order's own discount) | `reports_repo.list_paid_orders_in_range()` (`WHERE status = 'paid'`), `build_report()` lines computing `net_sales = sum(order["total_piasters"] ...)` |
 | Top items / sales-by-category | Straight from `order_items` (`list_product_item_rows`), i.e. **gross**, before the order-level discount | `reports_repo.py:list_product_item_rows()`, `report_service.py:_aggregate_product_items()`; UI labels this `ar.REPORTS_TOP_ITEMS_GROSS_NOTE` next to the title |
-| PlayStation hours | `SUM(actual_minutes) / 60` of `ps_time` order_items lines still on a paid order; a voided/removed line has no `order_items` row left, so it drops out with no extra filter | `reports_repo.py:list_ps_item_rows()` (joins `order_items` kind=`'ps_time'` to `ps_sessions`), `_aggregate_ps_items()` sums `actual_minutes` |
+| PlayStation hours | `SUM(actual_minutes) / 60` of `ps_time` order_items lines still on a paid order; a voided/removed line has no `order_items` row left, so it drops out with no extra filter. For a **prepaid** `ps_time` line this is exactly "hours = minutes sold": each money event (start or extension) is its own terminal `ps_sessions` row with `actual_minutes` set to exactly the minutes that event bought (migration 0019), so summing per row is correct automatically — no code path treats prepaid minutes any differently from hourly minutes here | `reports_repo.py:list_ps_item_rows()` (joins `order_items` kind=`'ps_time'` to `ps_sessions`), `_aggregate_ps_items()` sums `actual_minutes` |
+| PlayStation matches | Match (`ps_match`) lines are **gross, per-line revenue folded into each device's PS revenue** (`DeviceStats.revenue_piasters`), while `minutes` is left untouched — a match always adds 0 PS hours. Also tracked separately as per-device and day-wide single/multi counts + revenue (the "ماتشات: فردي N — مشترك M" breakdown) | `reports_repo.py:list_ps_match_rows()`, `report_service.py:_aggregate_ps_matches()`/`_merge_ps_device_stats()` |
+| PlayStation prepaid sessions | `prepaid_sessions_count` counts only each prepaid timer's **start** event (`ps_sessions.prepaid_event_kind == 'start'`) — a later "تمديد بمبلغ" extension is its own `ps_sessions` row but is *not* counted as a second session, since it extends the same visit's timer rather than starting a new one | `reports_repo.py:list_ps_item_rows()` (now also selects `prepaid_event_kind`), `report_service.py:_aggregate_ps_items()` |
 | Profit | `net_sales − active expenses` in the same range (cash basis, can be negative) | `build_report()`: `profit = net_sales - expenses_total`, where `expenses_total = sum(expense["amount_piasters"] for e in expenses_repo.list_expenses(..., status="active"))` |
 | Average per day | `net_sales / days_elapsed`, where `days_elapsed` is the whole range if already past, or only up to-and-including `today` if ongoing | `days_elapsed_in_period()` + `average_per_day = net_sales // days_elapsed if days_elapsed else 0` |
 

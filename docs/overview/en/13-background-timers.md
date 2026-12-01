@@ -14,13 +14,14 @@
 |---|---|---|---|
 | `derby/app.py:AppController.__init__` (`_scheduler_timer`) | 30,000 ms (`SCHEDULER_INTERVAL_MS`) | app-wide, runs for the app's whole lifetime | Calls `_on_scheduler_tick` → runs due closings (`_run_closing(trigger="auto")`) and the optional N-hourly extra backup (`_maybe_run_auto_hours_backup`). |
 | `derby/app.py:AppController._on_about_to_quit` (`timeout_timer`) | 15,000 ms, single-shot (`EXIT_BACKUP_TIMEOUT_MS`) | `app.aboutToQuit` | Caps how long the app will block on the exit-time backup safety net before quitting anyway. |
+| `derby/app.py:AppController.__init__` (`_prepaid_timer`) | 1,000 ms (`PREPAID_SCHEDULER_INTERVAL_MS`) | started/stopped based on whether `_prepaid_cache` is non-empty (refreshed only on `bus.changed`/startup, never queried per tick) | Calls `_on_prepaid_tick` → pure arithmetic (`pricing.remaining_and_overtime_seconds`) over the cached list of running PlayStation prepaid timers; plays the pre-warning/alarm sound and updates the top-of-window `PrepaidAlarmBanner` — see [PlayStation prepaid alarm scheduler](#playstation-prepaid-alarm-scheduler--derbyapppyappcontroller) below. |
 | `derby/core/events.py:_DataEventBus` (`_timer`) | 200 ms, single-shot (`_DEBOUNCE_MS`) | any `bus.notify()` call | Debounces bursts of data-change notifications into one `changed` signal emission. |
 | `derby/features/shell/idle_filter.py:IdleTimer` (`_check_timer`) | 1,000 ms | app-wide event filter sees no mouse/keyboard/touch activity | Counts elapsed idle seconds; once `elapsed >= timeout_minutes * 60`, stops itself and emits `idle_timeout` (auto-lock). |
 | `derby/features/auth/login_screen.py:LoginScreen` (`_lock_timer`) | 1,000 ms, started only while locked out | a failed PIN attempt trips the lockout | Calls `_refresh_lock_state` every second to count down the PIN-lockout message and re-enable the login button once the lockout expires. |
 | `derby/features/dashboard/daily_stats_screen.py:DailyStatsScreen` (`_timer`) | 30,000 ms (`_REFRESH_INTERVAL_MS`) | always running while the screen exists | Calls `self.reload()` — keeps the "إحصائيات اليوم" dashboard numbers fresh even with no data-change event. |
 | `derby/features/dashboard/open_orders_panel.py:OpenOrdersPanel` (`_refresh_timer`) | 5,000 ms (`_REFRESH_INTERVAL_MS`) | always running while the panel exists | Calls `self.reload()` — re-queries open orders/PlayStation sessions. |
 | `derby/features/dashboard/open_orders_panel.py:OpenOrdersPanel` (`_tick_timer`) | 1,000 ms (`_TICK_INTERVAL_MS`) | always running while the panel exists | Calls `self._tick()` — updates each open order card's live elapsed-time label without a full reload. |
-| `derby/features/playstation/playstation_screen.py:PlaystationScreen` (`_timer`) | 1,000 ms | started/stopped based on whether any PS session is running | A single shared timer drives every device card's live elapsed-time label; per the module docstring it is deliberately kept off when nothing is running, "kept light for a weak PC". |
+| `derby/features/playstation/playstation_screen.py:PlaystationScreen` (`_timer`) | 1,000 ms | started/stopped based on whether any device has a running hourly session **or** a running prepaid timer | A single shared timer drives every device card's live elapsed-time/countdown label and toggles the flashing-red state of any card whose prepaid timer has expired and is unacknowledged; per the module docstring it is deliberately kept off when nothing is running, "kept light for a weak PC". |
 | `derby/features/pos/cart_panel.py:CartPanel` (`_provisional_timer`) | 1,000 ms | started when the cart's order has a running PlayStation session, stopped otherwise (`cart_panel.py:145-154`) | Calls `_update_provisional_label` — live-updates the provisional (not-yet-billed) PS session price shown in the cart. |
 | `derby/features/menu/products_table.py` | `QTimer.singleShot(0, ...)` | after the table is populated | Defers `_load_visible_thumbnails` to the next event-loop iteration (lets the table lay out before loading images). |
 | `derby/features/pos/product_grid.py` | `QTimer.singleShot(0, ...)` | after the grid is populated | Defers `_reveal_visible_cards` the same way, for the product grid. |
@@ -50,6 +51,47 @@
   `ClosingWorker`, and blocks on a local `QEventLoop` until the worker
   finishes or a 15-second single-shot `timeout_timer` fires — whichever
   comes first — so a stuck backup can never hang app shutdown indefinitely.
+
+### PlayStation prepaid alarm scheduler — `derby/app.py:AppController`
+
+A second, independent `QTimer` on `AppController`, `_prepaid_timer`
+(1 s, `PREPAID_SCHEDULER_INTERVAL_MS`), drives the countdown/pre-warning/
+alarm for PlayStation "دفع مقدم" (prepaid time) — see
+`04-playstation.md`'s Prepaid time section for the full feature.
+Performance is the point of how it's wired (per the code's own
+comments, `app.py:198-207`):
+
+- **Cache, not a live query, drives every tick.** `_refresh_prepaid_cache`
+  (`app.py:209-227`) is the *only* place that queries the database here
+  (`ps_service.list_running_prepaid_states`) — it runs once at
+  `AppController.__init__` and again every time `bus.changed` fires (an
+  order/session/prepaid write just committed somewhere), **never** on
+  the timer's own per-second tick. The same call also snapshots the
+  three alarm-related settings (`ps_alarm_sound_enabled`,
+  `ps_prewarn_minutes`, `ps_alarm_repeat_seconds` — see
+  `10-settings.md`) into plain instance attributes, so a setting change
+  only takes effect on the next refresh (a PlayStation write, or the
+  explicit `bus.notify()` `GeneralSettingsForm._on_save` fires when one
+  of those three keys changes, or an app restart) — an accepted
+  trade-off for "zero `settings_repo` reads per tick".
+- **The timer itself only runs while there is something to watch**:
+  `_refresh_prepaid_cache` starts `_prepaid_timer` the moment the cache
+  becomes non-empty and stops it the moment it becomes empty again —
+  the same "don't tick for nothing" discipline as
+  `PlaystationScreen`'s own `_timer` above.
+- **Each tick is pure arithmetic**: `_on_prepaid_tick`
+  (`app.py:229-253`) calls `pricing.remaining_and_overtime_seconds`
+  (no DB access) against the cached `started_at`/`planned_minutes` for
+  every entry, and only *writes* to the database the first time a given
+  timer crosses its pre-warning threshold
+  (`ps_service.mark_prepaid_prewarned`, one row-update) — otherwise it
+  only plays a sound (`ps_alarm_sound.play_prewarn`/`play_alarm`,
+  stdlib `winsound`, wrapped in try/except) and calls
+  `_update_prepaid_banner` to push the current alarming-device list
+  into the main window's `PrepaidAlarmBanner` widget (a plain method
+  call on a widget reference, not a Qt signal) and into each PlayStation
+  device card's flashing state via `PlaystationScreen`'s own timer
+  above.
 
 ### Idle/auto-lock — `derby/features/shell/idle_filter.py:IdleTimer`
 
@@ -85,10 +127,19 @@ itself once the lockout has expired, re-enabling the login button.
 
 ### PlayStation live clocks — `derby/features/playstation/playstation_screen.py:PlaystationScreen`
 
-One shared 1-second `_timer` drives every device card's elapsed-time label.
-Per the module's own docstring, it is only started while at least one
-session is actually running, and stopped otherwise — a deliberate
-performance choice for the "weak PC" the cafe actually runs on.
+One shared 1-second `_timer` drives every device card's elapsed-time
+label. Per the module's own docstring, it is only started while at
+least one device has a running hourly session **or** a running prepaid
+timer, and stopped otherwise — a deliberate performance choice for the
+"weak PC" the cafe actually runs on. Each tick (`PlaystationScreen._tick`)
+also flips a shared `_flash_on` boolean and, for any card whose prepaid
+timer is expired and unacknowledged (`card.has_active_prepaid_alarm()`),
+calls `card.set_alarm_flash(self._flash_on)` to toggle that card's
+flashing-red background — this is a separate, screen-local effect from
+the app-level `AppController._prepaid_timer`'s own 1-second tick (see
+[PlayStation prepaid alarm scheduler](#playstation-prepaid-alarm-scheduler--derbyapppyappcontroller)
+above), which drives the sound and the top-of-window banner instead and
+keeps running even while the PlayStation screen itself is not open.
 
 ### Provisional PlayStation price in the cart — `derby/features/pos/cart_panel.py:CartPanel`
 
