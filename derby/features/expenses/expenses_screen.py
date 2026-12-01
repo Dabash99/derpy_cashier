@@ -52,6 +52,7 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
         self._conn = conn
         self._user = user
         self._rows_by_table_row = []
+        self._export_category_name_by_id = {}
         self._build_ui()
         self.reload()
         self._init_refresh_on_change()
@@ -125,7 +126,9 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
         layout.addWidget(self._totals_label)
 
         self._export_panel = ExportPanel(lambda: "مصروفات_{0}".format(self._month_input.text().strip()))
-        self._export_panel.set_exporters(csv_fn=self._export_csv, xlsx_fn=self._export_xlsx)
+        self._export_panel.set_exporters(
+            csv_fn=self._export_csv, xlsx_fn=self._export_xlsx, before_export_fn=self._prepare_export_category_names
+        )
         layout.addWidget(self._export_panel)
 
         return tab
@@ -217,11 +220,19 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
             self.reload()
 
     # --- export ------------------------------------------------------------
+    #
+    # _prepare_export_category_names runs synchronously on the MAIN thread
+    # (see export_panel.ExportPanel.set_exporters' before_export_fn) right
+    # before the export worker starts; _export_csv/_export_xlsx then run on
+    # the background worker thread and must only touch the already-fetched,
+    # plain-Python self._rows_by_table_row/self._export_category_name_by_id
+    # -- never self._conn, which belongs to the main thread.
+
+    def _prepare_export_category_names(self) -> None:
+        self._export_category_name_by_id = {c["id"]: c["name"] for c in expense_categories_repo.list_categories(self._conn)}
 
     def _export_csv(self, path) -> None:
-        category_name_by_id = {c["id"]: c["name"] for c in expense_categories_repo.list_categories(self._conn)}
-        export_expenses_csv(self._rows_by_table_row, category_name_by_id, path)
+        export_expenses_csv(self._rows_by_table_row, self._export_category_name_by_id, path)
 
     def _export_xlsx(self, path) -> None:
-        category_name_by_id = {c["id"]: c["name"] for c in expense_categories_repo.list_categories(self._conn)}
-        export_expenses_xlsx(self._rows_by_table_row, category_name_by_id, path)
+        export_expenses_xlsx(self._rows_by_table_row, self._export_category_name_by_id, path)

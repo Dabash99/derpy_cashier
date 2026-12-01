@@ -56,7 +56,7 @@ EXPORT_XLSX_BUTTON = "تصدير Excel"
 EXPORT_PDF_BUTTON = "تصدير PDF"
 EXPORT_IN_PROGRESS = "جاري التصدير..."
 EXPORT_SUCCESS = "تم التصدير إلى: {path}"
-EXPORT_FAILED = "تعذر التصدير: {error}"
+EXPORT_FAILED = "تعذر التصدير. تم تسجيل تفاصيل الخطأ."
 EXPORT_OPEN_FOLDER_BUTTON = "فتح المجلد"
 EXPORT_CHOOSE_FOLDER_BUTTON = "اختيار مجلد"
 

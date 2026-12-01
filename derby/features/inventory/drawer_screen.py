@@ -56,6 +56,8 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         self._conn = conn
         self._user = user
         self._is_owner = permissions.view_goods_review(user["role"])
+        self._export_entries = []
+        self._export_counts = []
         self._build_ui()
         self.reload()
         self._init_refresh_on_change()
@@ -120,8 +122,9 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
 
         self._export_panel = ExportPanel(lambda: "الخزنة_{0}".format(utc_now().strftime("%Y%m%d")))
         self._export_panel.set_exporters(
-            csv_fn=lambda path: export_drawer_csv(drawer_repo.list_entries(self._conn), drawer_service.count_history(self._conn), path),
-            xlsx_fn=lambda path: export_drawer_xlsx(drawer_repo.list_entries(self._conn), drawer_service.count_history(self._conn), path),
+            csv_fn=lambda path: export_drawer_csv(self._export_entries, self._export_counts, path),
+            xlsx_fn=lambda path: export_drawer_xlsx(self._export_entries, self._export_counts, path),
+            before_export_fn=self._prepare_drawer_export,
         )
         content_layout.addWidget(self._export_panel)
 
@@ -243,3 +246,16 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
 
     def low_stock_count(self) -> int:
         return len(stock_items_repo.list_low_stock(self._conn))
+
+    # --- export ------------------------------------------------------------
+    #
+    # Runs synchronously on the MAIN thread as the export panel's
+    # before_export_fn (see export_panel.ExportPanel.set_exporters), right
+    # before the export worker starts; the csv_fn/xlsx_fn lambdas above then
+    # run on the background worker thread and must only touch the
+    # already-fetched, plain-Python self._export_entries/self._export_counts
+    # -- never self._conn, which belongs to the main thread.
+
+    def _prepare_drawer_export(self) -> None:
+        self._export_entries = drawer_repo.list_entries(self._conn)
+        self._export_counts = drawer_service.count_history(self._conn)

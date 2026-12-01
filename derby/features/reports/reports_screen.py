@@ -412,6 +412,10 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
         export_report_xlsx(self._report, path)
 
     def _export_pdf(self, path) -> None:
+        # Safe to touch self._conn here: ExportPanel runs pdf_fn
+        # synchronously on the MAIN thread (unlike csv_fn/xlsx_fn above,
+        # which run on ExportWorker's background QThread) -- see
+        # export_panel.py's module docstring.
         cafe_name = settings_repo.get(self._conn, "cafe_name", "") or "ديربي"
         generated_at_cairo = to_cairo(utc_now())
         export_report_pdf(self._report, cafe_name, generated_at_cairo, path)

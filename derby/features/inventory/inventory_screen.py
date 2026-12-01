@@ -47,6 +47,9 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
         super().__init__(parent)
         self._conn = conn
         self._user = user
+        self._export_stock_items = []
+        self._export_purchases = []
+        self._export_supplier_name_by_id = {}
         self._build_ui()
         self.reload()
         self._init_refresh_on_change()
@@ -100,8 +103,9 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
 
         self._stock_export_panel = ExportPanel(lambda: "المخزون_{0}".format(utc_now().strftime("%Y%m%d")))
         self._stock_export_panel.set_exporters(
-            csv_fn=lambda path: export_stock_csv(stock_items_repo.list_stock_items(self._conn), path),
-            xlsx_fn=lambda path: export_stock_xlsx(stock_items_repo.list_stock_items(self._conn), path),
+            csv_fn=lambda path: export_stock_csv(self._export_stock_items, path),
+            xlsx_fn=lambda path: export_stock_xlsx(self._export_stock_items, path),
+            before_export_fn=self._prepare_stock_export,
         )
         layout.addWidget(self._stock_export_panel)
 
@@ -192,8 +196,9 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
 
         self._purchases_export_panel = ExportPanel(lambda: "المشتريات_{0}".format(utc_now().strftime("%Y%m%d")))
         self._purchases_export_panel.set_exporters(
-            csv_fn=lambda path: export_purchases_csv(purchases_repo.list_purchases(self._conn), self._supplier_name_by_id(), path),
-            xlsx_fn=lambda path: export_purchases_xlsx(purchases_repo.list_purchases(self._conn), self._supplier_name_by_id(), path),
+            csv_fn=lambda path: export_purchases_csv(self._export_purchases, self._export_supplier_name_by_id, path),
+            xlsx_fn=lambda path: export_purchases_xlsx(self._export_purchases, self._export_supplier_name_by_id, path),
+            before_export_fn=self._prepare_purchases_export,
         )
         layout.addWidget(self._purchases_export_panel)
 
@@ -271,6 +276,22 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
 
     def _supplier_name_by_id(self):
         return {supplier["id"]: supplier["name"] for supplier in suppliers_repo.list_suppliers(self._conn)}
+
+    # --- export ------------------------------------------------------------
+    #
+    # These run synchronously on the MAIN thread as each panel's
+    # before_export_fn (see export_panel.ExportPanel.set_exporters), right
+    # before the export worker starts; the csv_fn/xlsx_fn lambdas above then
+    # run on the background worker thread and must only touch the
+    # already-fetched, plain-Python self._export_* attributes -- never
+    # self._conn, which belongs to the main thread.
+
+    def _prepare_stock_export(self) -> None:
+        self._export_stock_items = stock_items_repo.list_stock_items(self._conn)
+
+    def _prepare_purchases_export(self) -> None:
+        self._export_purchases = purchases_repo.list_purchases(self._conn)
+        self._export_supplier_name_by_id = self._supplier_name_by_id()
 
     # --- shared ----------------------------------------------------------
 
