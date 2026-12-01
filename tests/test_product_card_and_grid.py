@@ -7,6 +7,7 @@ from __future__ import annotations
 from PySide2.QtGui import QFont, QFontMetrics, QImage
 
 from derby.core.db import categories_repo, products_repo
+from derby.core.i18n import ar
 from derby.features.pos.product_card import ProductCard, wrap_to_lines
 
 
@@ -84,8 +85,11 @@ def test_product_card_long_price_renders_without_error(qapp):
 
 
 def test_product_grid_builds_with_many_category_chips(qapp, db_conn):
+    # Each category needs at least one active product to earn a chip --
+    # see test_product_grid_hides_category_chip_with_no_active_products.
     for index in range(15):
-        categories_repo.create_category(db_conn, "قسم {0}".format(index))
+        category_id = categories_repo.create_category(db_conn, "قسم {0}".format(index))
+        products_repo.create_product(db_conn, category_id, "منتج {0}".format(index), "", 1000)
     from derby.features.pos.product_grid import ProductGrid
 
     grid = ProductGrid(db_conn)
@@ -151,3 +155,142 @@ def test_product_grid_never_shows_an_archived_product_or_category(qapp, db_conn)
     assert shown_names == {"شاي"}
     chip_labels = {button.text() for button in grid._chip_buttons.values()}
     assert "فارغ" not in chip_labels
+
+
+# --- category-chip list logic (data-level; see category_chips_do_not_clip
+# below for the widget-sizing regression this is paired with) -------------
+
+
+def test_categories_with_chips_is_pure_and_keeps_only_categories_with_a_product():
+    """_categories_with_chips() is plain Python (no Qt, no sqlite) --
+    exercised here with bare dicts to prove the filtering rule in
+    isolation from the widget: an active category earns a chip only
+    once it has at least one row in the active-products list."""
+    from derby.features.pos.product_grid import _categories_with_chips
+
+    categories = [{"id": 1, "name": "فيها منتج"}, {"id": 2, "name": "فارغة"}, {"id": 3, "name": "فيها منتجين"}]
+    products = [{"category_id": 1}, {"category_id": 3}, {"category_id": 3}]
+
+    result = _categories_with_chips(categories, products)
+
+    assert [category["id"] for category in result] == [1, 3]
+
+
+def test_categories_with_chips_preserves_input_order():
+    from derby.features.pos.product_grid import _categories_with_chips
+
+    categories = [{"id": 5, "name": "ب"}, {"id": 2, "name": "أ"}]
+    products = [{"category_id": 2}, {"category_id": 5}]
+
+    result = _categories_with_chips(categories, products)
+
+    assert [category["id"] for category in result] == [5, 2]
+
+
+def test_categories_with_chips_empty_products_yields_no_chips():
+    from derby.features.pos.product_grid import _categories_with_chips
+
+    categories = [{"id": 1, "name": "أ"}]
+
+    assert _categories_with_chips(categories, []) == []
+
+
+def test_product_grid_hides_category_chip_with_no_active_products(qapp, db_conn):
+    """An active, non-archived category with zero active products
+    (none at all, or all of them inactive/archived) would otherwise be
+    an empty, useless filter chip -- CLAUDE.md's required result for
+    this screen is "all" plus every active category that HAS an active
+    product."""
+    from derby.core.db import users_repo
+    from derby.features.menu import menu_service
+    from derby.features.pos.product_grid import ProductGrid
+
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    owner = users_repo.get_user(db_conn, owner_id)
+
+    empty_category_id = categories_repo.create_category(db_conn, "قسم فارغ تمامًا")
+
+    inactive_only_category_id = categories_repo.create_category(db_conn, "قسم غير نشط المنتج")
+    inactive_product_id = products_repo.create_product(db_conn, inactive_only_category_id, "منتج غير نشط", "", 1000)
+    products_repo.set_active(db_conn, inactive_product_id, False)
+
+    archived_only_category_id = categories_repo.create_category(db_conn, "قسم منتجه محذوف")
+    archived_product_id = products_repo.create_product(db_conn, archived_only_category_id, "منتج محذوف", "", 1000)
+    menu_service.delete_product(db_conn, archived_product_id, owner)
+
+    stocked_category_id = categories_repo.create_category(db_conn, "قسم فيه منتج")
+    products_repo.create_product(db_conn, stocked_category_id, "منتج متاح", "", 1000)
+
+    grid = ProductGrid(db_conn)
+
+    chip_category_ids = {cid for cid in grid._chip_buttons.keys() if cid is not None}
+    assert chip_category_ids == {stocked_category_id}
+    for hidden_id in (empty_category_id, inactive_only_category_id, archived_only_category_id):
+        assert hidden_id not in chip_category_ids
+
+
+def test_product_grid_all_categories_chip_is_always_first(qapp, db_conn):
+    """The "all categories" chip must stay the first widget added to the
+    chip row no matter how many real categories exist or what their
+    names/sort order are, since it anchors the RTL-mirrored row."""
+    for index in range(5):
+        category_id = categories_repo.create_category(db_conn, "قسم ترتيب {0}".format(index))
+        products_repo.create_product(db_conn, category_id, "منتج {0}".format(index), "", 1000)
+    from derby.features.pos.product_grid import ProductGrid
+
+    grid = ProductGrid(db_conn)
+
+    first_item = grid._chips_layout.itemAt(0)
+    assert first_item.widget() is grid._chip_buttons[None]
+    assert first_item.widget().text() == ar.MENU_ALL_CATEGORIES
+
+
+# --- widget-sizing regression: the actual clipping bug -------------------
+
+
+def test_product_grid_category_chips_are_not_vertically_clipped(qapp, db_conn):
+    """Regression test for the real bug behind "only كل الأقسام is
+    visible, the rest of the chips are missing/clipped": the chip row
+    used to be a bare `setFixedHeight(48)`, which is taller than one
+    chip button alone but SHORTER than a chip button plus the
+    horizontal scrollbar QScrollArea reserves once there are enough
+    categories that they no longer fit on one line -- so the viewport
+    ended up shorter than the chips inside it and clipped their tops
+    off. Forces that overflow with several long category names, then
+    asserts every chip both has nonzero width (never laid out at zero
+    size) and fits entirely inside the scroll area's own viewport
+    height (never vertically clipped by it)."""
+    long_names = [
+        "مشروبات ساخنة وباردة طويلة الاسم جدًا للاختبار",
+        "مأكولات شهية ومتنوعة لجميع الأذواق",
+        "حلويات ومعجنات شرقية وغربية",
+        "عصائر طبيعية طازجة يوميًا",
+        "سناكس وبطاطس ومقرمشات",
+        "مشروبات غازية باردة جدًا",
+    ]
+    for name in long_names:
+        category_id = categories_repo.create_category(db_conn, name)
+        products_repo.create_product(db_conn, category_id, name + " منتج", "", 1000)
+
+    from derby.features.pos.product_grid import ProductGrid
+
+    grid = ProductGrid(db_conn)
+    grid.resize(900, 600)
+    grid.show()
+    for _ in range(10):
+        qapp.processEvents()
+
+    assert len(grid._chip_buttons) == len(long_names) + 1  # every category + "الكل"
+
+    viewport_height = grid._chips_scroll.viewport().height()
+    for category_id, button in grid._chip_buttons.items():
+        assert button.width() > 0, "chip {0!r} laid out with zero width".format(button.text())
+        assert button.isVisible(), "chip {0!r} is not visible".format(button.text())
+        assert button.sizeHint().height() <= viewport_height, (
+            "chip {0!r} (height {1}) does not fit inside the chip row's own "
+            "viewport (height {2}) -- it would be clipped".format(
+                button.text(), button.sizeHint().height(), viewport_height
+            )
+        )
+
+    grid.close()

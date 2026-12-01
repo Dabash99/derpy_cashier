@@ -17,6 +17,7 @@ from PySide2.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +33,23 @@ _DEFAULT_COLUMNS = 4
 _GRID_SPACING = 12
 _REVEAL_LOOKAHEAD_PX = 200
 _ALL_CATEGORIES = None
+
+
+def _categories_with_chips(active_categories, active_products):
+    """Which of `active_categories` get a filter chip: only those with
+    at least one row in `active_products` -- a category with nothing to
+    show would just be an empty, useless filter chip. Pure/Qt-free so
+    it's directly unit-testable; see tests/test_product_card_and_grid.py.
+
+    `active_categories` must already be active + non-archived (i.e.
+    categories_repo.list_categories(conn, active_only=True)) and
+    `active_products` active + non-archived (products_repo.list_products
+    (conn, active_only=True)) -- this function only adds the "has a
+    product" rule on top, it does not re-check is_active/is_archived.
+    Order is preserved from `active_categories` (the repo's sort_order).
+    """
+    category_ids_with_products = {product["category_id"] for product in active_products}
+    return [category for category in active_categories if category["id"] in category_ids_with_products]
 
 
 class ProductGrid(QWidget):
@@ -55,15 +73,14 @@ class ProductGrid(QWidget):
         self._search_input.textChanged.connect(self._reload_products)
         layout.addWidget(self._search_input)
 
-        chips_scroll = QScrollArea()
-        chips_scroll.setWidgetResizable(True)
-        chips_scroll.setFixedHeight(48)
-        chips_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        chips_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._chips_scroll = QScrollArea()
+        self._chips_scroll.setWidgetResizable(True)
+        self._chips_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._chips_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         chips_host = QWidget()
         self._chips_layout = QHBoxLayout(chips_host)
-        chips_scroll.setWidget(chips_host)
-        layout.addWidget(chips_scroll)
+        self._chips_scroll.setWidget(chips_host)
+        layout.addWidget(self._chips_scroll)
 
         self._scroll_area = QScrollArea()
         self._scroll_area.setWidgetResizable(True)
@@ -107,7 +124,9 @@ class ProductGrid(QWidget):
         self._chips_layout.addWidget(all_button)
         self._chip_buttons[_ALL_CATEGORIES] = all_button
 
-        for category in categories_repo.list_categories(self._conn, active_only=True):
+        active_categories = categories_repo.list_categories(self._conn, active_only=True)
+        active_products = products_repo.list_products(self._conn, active_only=True)
+        for category in _categories_with_chips(active_categories, active_products):
             button = QPushButton(category["name"])
             button.setProperty("variant", "chip")
             button.clicked.connect(lambda _checked=False, cid=category["id"]: self._on_category_chip_clicked(cid))
@@ -116,6 +135,24 @@ class ProductGrid(QWidget):
 
         self._chips_layout.addStretch(1)
         self._update_chip_styles()
+        self._update_chips_row_height()
+
+    def _update_chips_row_height(self) -> None:
+        """The scroll area's height must fit the tallest chip, PLUS the
+        horizontal scrollbar QScrollArea reserves once the chips no
+        longer fit on one line (routine -- this row holds every active
+        category and grows with the menu), PLUS its own frame border.
+        A height that only accounts for the chip itself (a bug fixed
+        here -- it used to be a bare `setFixedHeight(48)`) clips the
+        top off every chip's label the moment a scrollbar appears, so
+        this is computed from the buttons' own sizeHint and the scroll
+        area's real metrics rather than a guessed constant."""
+        chip_height = max((button.sizeHint().height() for button in self._chip_buttons.values()), default=0)
+        if chip_height <= 0:
+            chip_height = self.fontMetrics().height() + 2 * _GRID_SPACING
+        scrollbar_height = self.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        frame_height = 2 * self._chips_scroll.frameWidth()
+        self._chips_scroll.setFixedHeight(chip_height + scrollbar_height + frame_height)
 
     def _update_chip_styles(self) -> None:
         for category_id, button in self._chip_buttons.items():
