@@ -121,6 +121,15 @@ ICONS = {
         '<circle cx="12" cy="8" r="4" {0}/>'.format(_COMMON),
         '<path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7" {0}/>'.format(_COMMON),
     ],
+    # Points right, not left -- U+2190 is the LEFT arrow. The glyph it
+    # replaces (ar.POS_BACK_ARROW_GLYPH = "→") was deliberately the
+    # RIGHT arrow: under RTL layout, "back" (the previous screen, earlier
+    # in reading order) points toward the reading-start side, which is
+    # the right in Arabic.
+    "arrow_back": [
+        '<line x1="4" y1="12" x2="20" y2="12" {0}/>'.format(_COMMON),
+        '<polyline points="13,5 20,12 13,19" {0}/>'.format(_COMMON),
+    ],
 }
 
 

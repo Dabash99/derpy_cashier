@@ -7,7 +7,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide2.QtCore import Signal
+from PySide2.QtCore import QSize, Signal
 from PySide2.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -22,6 +22,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import addons_repo, orders_repo, products_repo, ps_devices_repo, tables_repo
 from derby.core.i18n import ar
+from derby.core.theme import icons
 from derby.features.pos import orders_service
 from derby.features.pos.addon_dialog import AddonDialog
 from derby.features.pos.cancel_order_ui import confirm_and_cancel_order
@@ -184,7 +185,16 @@ class PosScreen(QWidget):
         # prominent, a plain exit action).
         header = QHBoxLayout()
 
-        self._back_arrow_button = QPushButton(ar.POS_BACK_ARROW_GLYPH)
+        # Icon-only, square ("iconSquare" variant -- stylesheet.py pins
+        # width to the same control-height token as its height, so it
+        # never becomes the tall/narrow box a bare-text QPushButton with
+        # no explicit width turns into). The icon itself is a rendered
+        # PNG (icons.icon(), never raw SVG at runtime -- CLAUDE.md hard
+        # constraint 4), replacing the old literal "→" glyph.
+        self._back_arrow_button = QPushButton()
+        self._back_arrow_button.setProperty("variant", "iconSquare")
+        self._back_arrow_button.setIcon(icons.icon("arrow_back", variant="dark"))
+        self._back_arrow_button.setIconSize(QSize(20, 20))
         self._back_arrow_button.setToolTip(ar.POS_BACK_ARROW_TOOLTIP)
         self._back_arrow_button.setAccessibleName(ar.POS_BACK_ARROW_TOOLTIP)
         self._back_arrow_button.clicked.connect(self.go_back)

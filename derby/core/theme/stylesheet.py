@@ -119,6 +119,33 @@ def build_stylesheet() -> str:
         background-color: {danger_pressed};
     }}
 
+    /* A square, icon-only button (e.g. the Cashier working-page back
+       button) -- min/max-width pinned to the SAME control-height token
+       the base QPushButton rule above already uses for min-height, so
+       the box is always exactly square and scales with that one token
+       rather than a separate fixed width. */
+    QPushButton[variant="iconSquare"] {{
+        min-width: {control_height_default}px;
+        max-width: {control_height_default}px;
+        padding: 0px;
+    }}
+
+    /* ---- Focus (keyboard accessibility) ------------------------------
+       Qt's native "has-focus" decoration (QStyle::PE_FrameFocusRect) is
+       a dotted marching-ants rectangle that looks broken against this
+       app's flat, borderless design. The QSS "outline" family of
+       properties is the documented way to replace that native drawing
+       with a custom one -- it paints outside the border box (no layout
+       shift) and, once declared, Qt uses it instead of the dotted rect.
+       This keeps focus visible (never outline: none with nothing to
+       replace it) while looking intentional. */
+
+    QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
+        outline: 2px solid {amber_500};
+        outline-offset: 1px;
+        outline-radius: {radius_md}px;
+    }}
+
     /* ---- Inputs ------------------------------------------------------ */
 
     QLineEdit, QComboBox, QSpinBox {{
@@ -274,6 +301,40 @@ def build_stylesheet() -> str:
 
     #Sidebar, QWidget[variant="sidebar"] {{
         background-color: {sidebar_background};
+    }}
+
+    /* Qt's native vertical scrollbar (groove + square up/down arrow
+       buttons) is never styled anywhere else in the app and renders in
+       the OS's own light-grey widget style -- against the black sidebar
+       that showed up as a stray light/black square right under the
+       header, at both ends of the scrollbar track. A borderless, thin,
+       themed bar (no arrow-button subcontrols at all) replaces it. */
+    #SidebarScrollArea QScrollBar:vertical {{
+        background: transparent;
+        width: {space_2}px;
+        margin: 0px;
+    }}
+
+    #SidebarScrollArea QScrollBar::handle:vertical {{
+        background: {surface_border};
+        border-radius: {radius_sm}px;
+        min-height: {control_height_default}px;
+    }}
+
+    #SidebarScrollArea QScrollBar::handle:vertical:hover {{
+        background: {amber_500};
+    }}
+
+    #SidebarScrollArea QScrollBar::add-line:vertical,
+    #SidebarScrollArea QScrollBar::sub-line:vertical {{
+        height: 0px;
+        border: none;
+        background: none;
+    }}
+
+    #SidebarScrollArea QScrollBar::add-page:vertical,
+    #SidebarScrollArea QScrollBar::sub-page:vertical {{
+        background: none;
     }}
 
     #SidebarScrollArea, #SidebarScrollArea QWidget {{

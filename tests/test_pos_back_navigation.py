@@ -49,10 +49,16 @@ def test_pos_working_page_has_a_back_arrow_button_alongside_the_text_button(qapp
 
     pos_screen.open_table(table["id"])
 
-    assert pos_screen._back_arrow_button.text() != ""
-    # RTL "back" points right, not left -- U+2190 is the LEFT arrow.
-    assert "←" not in pos_screen._back_arrow_button.text()
-    assert pos_screen._back_arrow_button.toolTip() != ""
+    button = pos_screen._back_arrow_button
+    # Icon-only (the old literal "→" text glyph was replaced by a
+    # rendered icon asset, see derby/core/theme/icons.py) and square --
+    # a bare-text QPushButton with no explicit width turns tall/narrow,
+    # not a proper icon button.
+    assert button.text() == ""
+    assert not button.icon().isNull()
+    assert button.property("variant") == "iconSquare"
+    assert button.sizeHint().width() == button.sizeHint().height()
+    assert button.toolTip() != ""
 
 
 # --- each origin round-trips back to itself, owner and cashier alike -------
