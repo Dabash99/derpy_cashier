@@ -25,7 +25,7 @@ backups/
 # Real cafe data (menu.csv + photos) -- not committed automatically;
 # the owner decides if/how this goes into version control.
 /menu/
-
+rehearsal_data/
 # Marker for the one-time 1.0.0 -> 1.1.0 cache clear (see
 # derby/core/utils/startup_cache.py and run.bat). Never commit or
 # package it -- every install must see it absent until it has actually
