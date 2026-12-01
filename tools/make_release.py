@@ -41,9 +41,10 @@ Steps:
      tools/publish_release.py to do them (still asks to confirm unless
      --yes is also passed).
 
-Usage:
-    .venv\\Scripts\\python.exe tools\\make_release.py
-    .venv\\Scripts\\python.exe tools\\make_release.py --publish
+Usage (must run under venv32 -- tools/build.py aborts on a 64-bit
+interpreter, since the shipped build is 32-bit only):
+    venv32\\Scripts\\python.exe tools\\make_release.py
+    venv32\\Scripts\\python.exe tools\\make_release.py --publish
 """
 from __future__ import annotations
 

@@ -29,7 +29,7 @@
 
 - واجهة **عربية بالكامل، من اليمين لليسار (RTL)** — كل النصوص العربية مجمّعة في `derby/core/i18n/ar.py`.
 - يعمل **بدون إنترنت تمامًا**، باستثناء زر واحد يدوي "فحص التحديثات" في الإعدادات (`derby/core/updates/update_check.py`)، بالإضافة إلى تسليم تقرير الإقفال اليومي إلى واتساب (`derby/core/integrations/whatsapp.py`) — وهذا الأخير ليس طلب شبكة من التطبيق نفسه، بل فتح تطبيق واتساب ديسكتوب أو متصفح المستخدم (`os.startfile` / `webbrowser.open`)، مع نسخ النص إلى الحافظة كخيار احتياطي.
-- يدعم **Windows 7 SP1 64-bit و Windows 10 64-bit** من نفس الكود (`derby.spec`, `installer/derby.iss`). ويندوز 7 يحتاج تحديث KB2999226 (Universal C Runtime) — هذا شرط على نظام التشغيل، لا يستطيع التطبيق تثبيته بنفسه.
+- يدعم **Windows 7 SP1 (32-bit و64-bit) و Windows 10 (32-bit و64-bit)** من نفس الكود، ببرنامج تثبيت/ثنائي **32-bit واحد** يعمل على الإصدارين (`derby.spec`, `installer/derby.iss`, `tools/build.py`). ويندوز 7 يحتاج تحديث KB2999226 (Universal C Runtime) — هذا شرط على نظام التشغيل، لا يستطيع التطبيق تثبيته بنفسه.
 - **لا شبكة إطلاقًا** خارج ما سبق: لا حسابات سحابية، لا تحليلات (analytics)، لا تحديث تلقائي، لا تقارير أعطال عن بُعد.
 
 ### من يستخدمه
@@ -46,7 +46,7 @@
 ### القيود الصارمة (من CLAUDE.md، مؤكدة بالكود واختبار `tests/test_policy.py`)
 
 - لا شبكة إلا الملفين المذكورين أعلاه (محروسة بـ `tests/test_policy.py`: لا `socket`/`ssl`/`http.client`/`urllib.request`/`requests`... في أي ملف آخر تحت `derby/`).
-- **Python 3.8.x 64-bit فقط** (كل ملف يبدأ بـ `from __future__ import annotations`، لا `match`، لا `X | Y`).
+- **Python 3.8.x** (كل ملف يبدأ بـ `from __future__ import annotations`، لا `match`، لا `X | Y`) — البناء النهائي (الثنائي المُشحَّن) يُبنى حصرًا بمُفسِّر **32-bit** (`venv32`)، ويعمل على ويندوز 32-bit و64-bit.
 - **PySide2 5.15.2.1** فقط (لا `QtNetwork`/`QtWebEngine*`/`QtQml`/`QtSvg`... داخل `derby/`؛ `QtSvg` مسموح فقط في `tools/`).
 - النقود دائمًا **عدد صحيح من القروش** (`derby/core/utils/money.py`) — لا `float` للنقود أبدًا.
 - الطوابع الزمنية UTC في قاعدة البيانات، وتُحوَّل لتوقيت القاهرة فقط للعرض.
@@ -59,7 +59,7 @@
 
 | المكوّن | القيمة |
 |---|---|
-| اللغة | Python 3.8.x 64-bit |
+| اللغة | Python 3.8.x (ثنائي 32-bit عند الشحن) |
 | الواجهة | PySide2 5.15.2.1 (`QtCore`, `QtGui`, `QtWidgets` فقط) |
 | قاعدة البيانات | SQLite (`sqlite3` من المكتبة القياسية)، `WAL` + `foreign_keys=ON` |
 | التعبئة/التوزيع | PyInstaller (one-dir) + Inno Setup 6 |
@@ -486,7 +486,7 @@ build.bat
 
 ### المثبّت (installer)
 
-- `installer/derby.iss` (Inno Setup 6)، 64-bit فقط، يثبّت في `{autopf}\Derby` (`Program Files`، لا مجلد خاص بالمستخدم — جهاز مشترك، تثبيت واحد).
+- `installer/derby.iss` (Inno Setup 6)، ثنائي 32-bit يعمل على ويندوز 32-bit و64-bit، يثبّت في `{autopf}\Derby` (`Program Files`، لا مجلد خاص بالمستخدم — جهاز مشترك، تثبيت واحد).
 - إلغاء التثبيت **لا يلمس أبدًا** `%APPDATA%\Derby` أو `Documents\Derby`.
 - يُبنى عبر `tools/build_installer.py` (يُشغّل `tools/write_installer_version.py` ثم `ISCC.exe`).
 

@@ -100,7 +100,7 @@ README_TEMPLATE = """# ديربي (Derby) -- نظام نقاط البيع لكا
 
 بصمة التحقق (SHA-256): `{sha256}`
 
-**المتطلبات:** Windows 7 Service Pack 1 (64-bit) أو Windows 10 (64-bit).
+**المتطلبات:** Windows 7 Service Pack 1 (32-bit أو 64-bit) أو Windows 10 (32-bit أو 64-bit).
 على Windows 7 يلزم تحديث Universal C Runtime (KB2999226) مثبّتًا مسبقًا.
 
 ## التثبيت

@@ -26,11 +26,18 @@ This file covers engineering rules and conventions.
    `export_panel.py` (open a local export folder — not a network call);
    `urllib.request` stays confined to `update_check.py`. See
    `tests/test_policy.py`.
-2. **Target OS**: Windows 7 SP1 64-bit AND Windows 10 64-bit, from one
-   codebase. Windows 7 needs the Universal C Runtime update (KB2999226)
-   installed — this is a Windows prerequisite, not something the app can
-   install itself.
-3. **Python 3.8.x 64-bit only.** 3.9+ does not run on Windows 7. Every module
+2. **Target OS**: Windows 7 SP1 32-bit AND 64-bit, AND Windows 10 32-bit AND
+   64-bit, from one 32-bit codebase/build (`tools/build.py` requires a
+   32-bit interpreter — see `venv32` below — and the installer and shipped
+   binary are 32-bit only; a 32-bit build runs fine on 64-bit Windows, so
+   one build covers all four). Windows 7 needs the Universal C Runtime
+   update (KB2999226) installed — this is a Windows prerequisite, not
+   something the app can install itself.
+3. **Python 3.8.x (32-bit interpreter for the shipped build; `venv32`).**
+   Development/tests may run under a regular `.venv`, but
+   `tools/build.py`/`tools/make_release.py` must run under `venv32`
+   (Python 3.8.10 32-bit) or they abort. 3.9+ does not run on Windows 7.
+   Every module
    starts with `from __future__ import annotations`. No `match` statements,
    no `X | Y` union syntax, no builtin generics (`list[int]`) evaluated at
    runtime, no `str.removeprefix`/`removesuffix`. Import `ZoneInfo` via:
@@ -183,7 +190,8 @@ file — product photos and expense receipts both live on disk, not in SQLite.
 
 ## Windows 7 requirements (for the machine running Derby)
 
-- Windows 7 **Service Pack 1**, 64-bit.
+- Windows 7 **Service Pack 1**, 32-bit or 64-bit (the shipped build is a
+  single 32-bit binary that runs on both).
 - Universal C Runtime update **KB2999226** (or later cumulative update that
   includes it) — required for Python 3.8 / PySide2 to run at all.
 - No other runtime is required; Python 3.8 + dependencies are bundled
