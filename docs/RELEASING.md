@@ -37,12 +37,38 @@ Git** لأنه ما تم تنظيفه (rewrite). بما أن المستودع ع
 الإصدار موجود في مكان واحد فقط: `derby/__init__.py` (`__version__`).
 عدّله هناك، ثم تأكد أن `pyproject.toml` (`version = "..."`) مطابق له —
 يوجد اختبار (`tests/test_policy.py::test_version_matches_pyproject`)
-يفشل تلقائيًا لو اختلفا.
+يفشل تلقائيًا لو اختلفا. (`release.bat`، في القسم التالي، يعدّل هذا —
+وبقية الأماكن التي تذكر رقم الإصدار — تلقائيًا.)
+
+## 1.5. الأسهل: أمر واحد من البداية للنهاية — `release.bat`
+
+`release.bat` (في جذر المشروع) هو الغلاف الموصى به لكل ما يلي في هذا
+الملف: يسأل عن رقم الإصدار الجديد، يرفعه في كل مكان، يبني التطبيق
+والمثبّت، ينشر GitHub Release، ويدفع (`push`) كل الكوميتات لـ `master`
+— في أمر واحد:
+
+```bat
+release.bat
+```
+
+أو غير تفاعلي (للتشغيل من سكربت آخر):
+
+```bat
+release.bat 1.3.0 /y
+```
+
+`/dry-run` يبني ويختبر المثبّت فقط، بدون أي نشر أو push أو commit،
+ويرجع الملفات لحالتها الأصلية في النهاية. يحدد `release.bat` نفسه
+مفسّر `venv32` (32-bit) تلقائيًا ويرفض العمل تحت أي مفسّر آخر — نفس
+شرط `tools/build.py` أدناه، لأن النسخة المُصدَّرة 32-bit فقط. الأقسام
+2 و3 تحت تشرح ما يحدث **داخل** `release.bat` (`tools/make_release.py`
+ثم `tools/publish_release.py`)، وتبقى صالحة للتشغيل اليدوي خطوة بخطوة
+لو احتجت ذلك.
 
 ## 2. أمر واحد لكل شيء: `tools/make_release.py`
 
 ```bash
-.venv\Scripts\python.exe tools\make_release.py
+venv32\Scripts\python.exe tools\make_release.py
 ```
 
 يشغّل بالترتيب، ويتوقف فورًا (برسالة واضحة) لو فشلت أي خطوة:
@@ -77,7 +103,7 @@ Git** لأنه ما تم تنظيفه (rewrite). بما أن المستودع ع
 ### الطريقة الأسهل: أمر واحد من البداية للنهاية
 
 ```bash
-.venv\Scripts\python.exe tools\make_release.py --publish
+venv32\Scripts\python.exe tools\make_release.py --publish
 ```
 
 هذا يشغّل كل خطوات القسم 2 ثم، لو نجحت، يشغّل `tools/publish_release.py`
@@ -206,6 +232,15 @@ informed choice, not an oversight. An orphan branch named `releases`
 holds only `version.json`, `README.md` and `releases-history.json` --
 never source code. Installer assets go on tagged GitHub Releases on
 this same repo.
+
+`release.bat` (project root) is the recommended single command for
+everything below: it prompts for the new version, bumps it everywhere,
+builds the app and installer, publishes the GitHub Release, and pushes
+every commit to `master`. `release.bat 1.3.0 /y` runs unattended;
+`/dry-run` builds and verifies the installer without publishing,
+committing, or pushing, and restores every file it touched. It locates
+the 32-bit `venv32` interpreter itself and refuses to run under any
+other one.
 
 `tools/make_release.py` is the single release command: it runs
 ruff + the full test suite, `tools/build.py` (PyInstaller +

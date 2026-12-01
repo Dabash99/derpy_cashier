@@ -153,7 +153,7 @@ Dev-time only. Steps (`tools/build_installer.py:main`):
 ## tools/make_release.py — the single release command
 
 The project's one command for a full release
-(`.venv\Scripts\python.exe tools\make_release.py`, optionally
+(`venv32\Scripts\python.exe tools\make_release.py`, optionally
 `--publish [--yes]`). By itself it **never touches git, never pushes,
 never makes a network request**; `--publish` is the sole opt-in to any of
 that. Pipeline (`tools/make_release.py:main`):

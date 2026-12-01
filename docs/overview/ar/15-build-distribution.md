@@ -171,7 +171,7 @@ redist/UCRT requirement") الظاهر في سجل git.
 ## tools/make_release.py — أمر الإصدار الواحد
 
 الأمر الوحيد للمشروع لإصدار كامل
-(`.venv\Scripts\python.exe tools\make_release.py`، مع خيار
+(`venv32\Scripts\python.exe tools\make_release.py`، مع خيار
 `--publish [--yes]`). بذاته، هذا السكربت **لا يلمس git أبدًا، ولا
 يدفع (push) أبدًا، ولا يقوم بأي طلب شبكة أبدًا**؛ `--publish` هو
 الخيار الوحيد للاشتراك في أي من ذلك. خطوات المعالجة
