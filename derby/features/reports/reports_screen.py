@@ -138,10 +138,12 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
 
         self._ps_section = self._add_section(
             content_layout, ar.REPORTS_PS_TITLE,
-            [ar.REPORTS_COLUMN_DEVICE, ar.REPORTS_COLUMN_REVENUE, ar.REPORTS_COLUMN_HOURS],
+            [ar.REPORTS_COLUMN_DEVICE, ar.REPORTS_COLUMN_REVENUE, ar.REPORTS_COLUMN_HOURS, ar.REPORTS_COLUMN_MATCHES],
         )
         self._ps_share_label = QLabel("")
         content_layout.addWidget(self._ps_share_label)
+        self._ps_match_total_label = QLabel("")
+        content_layout.addWidget(self._ps_match_total_label)
 
         self._expenses_section = self._add_section(
             content_layout, ar.REPORTS_EXPENSES_BY_CATEGORY_TITLE, [ar.REPORTS_COLUMN_CATEGORY, ar.REPORTS_COLUMN_TOTAL]
@@ -337,10 +339,28 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
         self._render_top_items()
         self._category_section.fill([[c.category, format_egp(c.total_piasters)] for c in report.sales_by_category])
         self._ps_section.fill(
-            [[d.device_name, format_egp(d.revenue_piasters), _hours_minutes(d.minutes)] for d in report.ps_devices]
+            [
+                [
+                    d.device_name, format_egp(d.revenue_piasters), _hours_minutes(d.minutes),
+                    ar.REPORTS_PS_MATCH_CELL.format(
+                        single_count=d.single_match_count, single_revenue=format_egp(d.single_match_revenue_piasters),
+                        multi_count=d.multi_match_count, multi_revenue=format_egp(d.multi_match_revenue_piasters),
+                    ),
+                ]
+                for d in report.ps_devices
+            ]
         )
         share = (report.ps_total_revenue_piasters / report.net_sales_piasters * 100) if report.net_sales_piasters else 0
         self._ps_share_label.setText(ar.REPORTS_PS_SHARE_LABEL.format(percent="{0:.1f}".format(share)))
+        self._ps_match_total_label.setText(
+            ar.REPORTS_PS_MATCH_TOTAL_LABEL.format(
+                single_count=report.match_single_count_total,
+                single_revenue=format_egp(report.match_single_revenue_piasters_total),
+                multi_count=report.match_multi_count_total,
+                multi_revenue=format_egp(report.match_multi_revenue_piasters_total),
+                total=format_egp(report.match_revenue_total_piasters),
+            )
+        )
         self._expenses_section.fill([[c.category, format_egp(c.total_piasters)] for c in report.expenses_by_category])
         self._per_day_section.fill(
             [

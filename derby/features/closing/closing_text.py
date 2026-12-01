@@ -22,6 +22,13 @@ def _hours_minutes(minutes: int) -> str:
     return "{0:02d}:{1:02d}".format(minutes // 60, minutes % 60)
 
 
+def _match_line(single_count: int, single_revenue_piasters: int, multi_count: int, multi_revenue_piasters: int) -> str:
+    total = single_revenue_piasters + multi_revenue_piasters
+    return "ماتشات: فردي {0} ({1}) — مشترك {2} ({3}) — إجمالي {4}".format(
+        single_count, format_egp(single_revenue_piasters), multi_count, format_egp(multi_revenue_piasters), format_egp(total)
+    )
+
+
 def _header(cafe_name: str, business_date: date) -> str:
     weekday = ARABIC_WEEKDAYS[business_date.weekday()]
     return "*{0}*\nتقرير يوم {1} ({2})".format(cafe_name, business_date.strftime("%d/%m/%Y"), weekday)
@@ -55,8 +62,22 @@ def _day_section(day_report: ReportResult, top_items_limit: int, show_ps_detail:
                 lines.append(
                     "{0}: {1} ({2})".format(device.device_name, format_egp(device.revenue_piasters), _hours_minutes(device.minutes))
                 )
+                if device.single_match_count or device.multi_match_count:
+                    lines.append(
+                        _match_line(
+                            device.single_match_count, device.single_match_revenue_piasters,
+                            device.multi_match_count, device.multi_match_revenue_piasters,
+                        )
+                    )
         else:
             lines.append("الإجمالي: {0}".format(format_egp(day_report.ps_total_revenue_piasters)))
+        if day_report.match_single_count_total or day_report.match_multi_count_total:
+            lines.append(
+                _match_line(
+                    day_report.match_single_count_total, day_report.match_single_revenue_piasters_total,
+                    day_report.match_multi_count_total, day_report.match_multi_revenue_piasters_total,
+                )
+            )
 
     lines.append("مصروفات اليوم: {0}".format(format_egp(day_report.expenses_total_piasters)))
     # Phase 9: gross/net profit (COGS-aware) sit alongside the plain

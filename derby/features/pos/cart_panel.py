@@ -177,8 +177,9 @@ class CartPanel(QWidget):
         name_label = QLabel("{0} — {1}".format(item["name_snapshot"], format_egp(item["line_total_piasters"])))
         row.addWidget(name_label)
 
-        is_ps_line = item["kind"] == "ps_time"
-        if not is_ps_line:
+        is_ps_time_line = item["kind"] == "ps_time"
+        is_ps_match_line = item["kind"] == "ps_match"
+        if not is_ps_time_line and not is_ps_match_line:
             minus_button = QPushButton("−")
             minus_button.setFixedWidth(36)
             minus_button.clicked.connect(lambda: self._on_change_qty(item["id"], item["qty"] - 1))
@@ -195,10 +196,24 @@ class CartPanel(QWidget):
             note_button = QPushButton(ar.POS_NOTE_BUTTON)
             note_button.clicked.connect(lambda: self._on_edit_note(item["id"], item["note"] or ""))
             row.addWidget(note_button)
+        elif is_ps_match_line:
+            # Matches support partial removal (qty > 1 when several
+            # presses at the same price merged into one line), but every
+            # decrement needs owner approval -- unlike a product's plain
+            # minus button, so this one does NOT call change_qty directly.
+            minus_button = QPushButton("−")
+            minus_button.setFixedWidth(36)
+            minus_button.clicked.connect(lambda: self._on_remove_match(item["id"], 1))
+            row.addWidget(minus_button)
+
+            qty_label = QLabel(str(item["qty"]))
+            row.addWidget(qty_label)
 
         remove_button = QPushButton(ar.POS_REMOVE_ITEM_BUTTON)
-        if is_ps_line:
+        if is_ps_time_line:
             remove_button.clicked.connect(lambda: self._on_remove_ps_item(item["id"]))
+        elif is_ps_match_line:
+            remove_button.clicked.connect(lambda: self._on_remove_match(item["id"], item["qty"]))
         else:
             remove_button.clicked.connect(lambda: self._on_remove_item(item["id"]))
         row.addWidget(remove_button)
@@ -241,6 +256,31 @@ class CartPanel(QWidget):
                 return
         try:
             orders_service.remove_ps_item(self._conn, self._order_id, item_id, self._user, approving_pin=approving_pin)
+        except WrongApprovalPinError:
+            QMessageBox.warning(self, ar.GENERIC_ERROR_TITLE, ar.DISCOUNT_ERROR_WRONG_PIN)
+            return
+        except ApprovalLockedOutError:
+            QMessageBox.warning(self, ar.GENERIC_ERROR_TITLE, ar.LOGIN_ERROR_LOCKED.format(minutes=0, seconds=0))
+            return
+        self.reload()
+        self.changed.emit()
+
+    def _on_remove_match(self, item_id: int, qty_to_remove: int) -> None:
+        item = orders_repo.get_order_item(self._conn, item_id)
+        removing_whole_line = item is None or qty_to_remove >= item["qty"]
+        message = ar.POS_REMOVE_MATCH_LINE_CONFIRM_MESSAGE if removing_whole_line else ar.POS_REMOVE_MATCH_ONE_CONFIRM_MESSAGE
+        confirmed = QMessageBox.question(self, ar.POS_REMOVE_MATCH_CONFIRM_TITLE, message)
+        if confirmed != QMessageBox.Yes:
+            return
+        approving_pin = None
+        if self._user["role"] != users_repo.ROLE_OWNER:
+            approving_pin = ask_for_owner_pin(self)
+            if approving_pin is None:
+                return
+        try:
+            ps_service.remove_match(
+                self._conn, self._order_id, item_id, self._user, approving_pin=approving_pin, qty_to_remove=qty_to_remove
+            )
         except WrongApprovalPinError:
             QMessageBox.warning(self, ar.GENERIC_ERROR_TITLE, ar.DISCOUNT_ERROR_WRONG_PIN)
             return

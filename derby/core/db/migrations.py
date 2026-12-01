@@ -1066,6 +1066,95 @@ def _migration_0017_window_fullscreen(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migration_0018_ps_matches(conn: sqlite3.Connection) -> None:
+    """PlayStation "ماتشات" (matches): a fixed per-match price (single/
+    multi), independent of the hourly rate and billed instantly (no
+    minimum, no rounding, zero minutes). ps_matches mirrors ps_sessions'
+    shape -- one row per billed LINE (not per press: a repeated press of
+    the same mode/price just bumps that line's order_items.qty, mirroring
+    how a product line already merges by qty), kept forever with
+    voided_at_utc/voided_by on removal instead of being deleted, so a
+    match gets the same audit/reversal trail as a timed session.
+
+    order_items.kind's CHECK must widen to accept 'ps_match'. SQLite has
+    no ALTER for a CHECK constraint, so the table is rebuilt (create
+    the replacement, copy the data across, drop the old one, rename) --
+    the new nullable ps_match_id column (order_items' side of the 1:1
+    link to ps_matches, mirroring the existing ps_session_id) is added
+    in the same rebuild rather than as a second pass.
+    """
+    conn.execute(
+        "ALTER TABLE ps_devices ADD COLUMN single_match_price_piasters INTEGER NOT NULL DEFAULT 0"
+    )
+    conn.execute(
+        "ALTER TABLE ps_devices ADD COLUMN multi_match_price_piasters INTEGER NOT NULL DEFAULT 0"
+    )
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_matches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id INTEGER NOT NULL,
+            order_id INTEGER NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('single', 'multi')),
+            price_snapshot_piasters INTEGER NOT NULL,
+            device_name_snapshot TEXT NOT NULL,
+            order_item_id INTEGER,
+            created_by INTEGER NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            voided_at_utc TEXT,
+            voided_by INTEGER,
+            FOREIGN KEY (device_id) REFERENCES ps_devices (id),
+            FOREIGN KEY (order_id) REFERENCES orders (id),
+            FOREIGN KEY (order_item_id) REFERENCES order_items (id),
+            FOREIGN KEY (created_by) REFERENCES users (id),
+            FOREIGN KEY (voided_by) REFERENCES users (id)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_matches_order_id ON ps_matches (order_id)")
+    # One active (non-voided) match line per order/device/mode/price --
+    # this is exactly the merge key add_match looks up before creating a
+    # new row instead of bumping an existing line's qty.
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_ps_matches_active_line ON ps_matches "
+        "(order_id, device_id, mode, price_snapshot_piasters) WHERE voided_at_utc IS NULL"
+    )
+
+    conn.execute(
+        """
+        CREATE TABLE order_items_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('product', 'ps_time', 'ps_match')),
+            product_id INTEGER,
+            name_snapshot TEXT NOT NULL,
+            unit_price_snapshot_piasters INTEGER NOT NULL,
+            qty INTEGER NOT NULL CHECK (qty BETWEEN 1 AND 99),
+            line_total_piasters INTEGER NOT NULL,
+            note TEXT,
+            created_at_utc TEXT NOT NULL,
+            ps_session_id INTEGER,
+            cost_at_sale_piasters INTEGER,
+            ps_match_id INTEGER,
+            FOREIGN KEY (order_id) REFERENCES orders (id),
+            FOREIGN KEY (product_id) REFERENCES products (id),
+            FOREIGN KEY (ps_match_id) REFERENCES ps_matches (id)
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO order_items_new ("
+        "id, order_id, kind, product_id, name_snapshot, unit_price_snapshot_piasters, qty, "
+        "line_total_piasters, note, created_at_utc, ps_session_id, cost_at_sale_piasters"
+        ") SELECT id, order_id, kind, product_id, name_snapshot, unit_price_snapshot_piasters, qty, "
+        "line_total_piasters, note, created_at_utc, ps_session_id, cost_at_sale_piasters FROM order_items"
+    )
+    conn.execute("DROP TABLE order_items")
+    conn.execute("ALTER TABLE order_items_new RENAME TO order_items")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items (order_id)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0001_initial,
     _migration_0002_menu,
@@ -1084,6 +1173,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0015_customers_credit,
     _migration_0016_extras,
     _migration_0017_window_fullscreen,
+    _migration_0018_ps_matches,
 ]
 
 

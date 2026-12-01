@@ -87,6 +87,22 @@ class _DeviceCard(QFrame):
         self._price_label = QLabel("")
         self._price_label.setFont(latin_numeric_font(14))
         layout.addWidget(self._price_label)
+
+        matches_row = QHBoxLayout()
+        self._match_single_button = QPushButton(ar.PS_MATCH_SINGLE_BUTTON)
+        self._match_single_button.clicked.connect(lambda: self._on_add_match(ps_service.MODE_SINGLE))
+        matches_row.addWidget(self._match_single_button)
+        self._match_multi_button = QPushButton(ar.PS_MATCH_MULTI_BUTTON)
+        self._match_multi_button.clicked.connect(lambda: self._on_add_match(ps_service.MODE_MULTI))
+        matches_row.addWidget(self._match_multi_button)
+        layout.addLayout(matches_row)
+
+        # Its own full-width row (not squeezed next to the two buttons
+        # above) -- still word-wrapped defensively for a narrow card.
+        self._match_counts_label = QLabel("")
+        self._match_counts_label.setWordWrap(True)
+        layout.addWidget(self._match_counts_label)
+
         self._flags_label = QLabel("")
         self._flags_label.setProperty("role", "error")
         self._flags_label.setWordWrap(True)
@@ -141,6 +157,23 @@ class _DeviceCard(QFrame):
         state = ps_service.current_state(self._conn, self._device_id)
         running = state["running_session"]
         order = state["order"]
+
+        self._match_single_button.setEnabled(device["single_match_price_piasters"] > 0)
+        self._match_single_button.setToolTip(
+            "" if device["single_match_price_piasters"] > 0 else ar.PS_ERROR_MATCH_PRICE_NOT_SET.format(mode=ar.PS_MODE_SINGLE_LABEL)
+        )
+        self._match_multi_button.setEnabled(device["multi_match_price_piasters"] > 0)
+        self._match_multi_button.setToolTip(
+            "" if device["multi_match_price_piasters"] > 0 else ar.PS_ERROR_MATCH_PRICE_NOT_SET.format(mode=ar.PS_MODE_MULTI_LABEL)
+        )
+        match_counts = ps_service.match_counts_for_order(self._conn, order["id"]) if order is not None else {
+            ps_service.MODE_SINGLE: 0, ps_service.MODE_MULTI: 0,
+        }
+        self._match_counts_label.setText(
+            ar.PS_MATCH_COUNTS_LABEL.format(
+                single_count=match_counts[ps_service.MODE_SINGLE], multi_count=match_counts[ps_service.MODE_MULTI]
+            )
+        )
 
         flags = []
         if state["is_long_session"]:
@@ -203,6 +236,16 @@ class _DeviceCard(QFrame):
         try:
             ps_service.start_session(self._conn, self._device_id, mode, self._user["id"])
         except (DeviceRateNotSetError, SessionRunningError) as error:
+            self._error_label.setText(str(error))
+            return
+        self.refresh()
+        self.state_changed.emit()
+
+    def _on_add_match(self, mode: str) -> None:
+        self._error_label.setText("")
+        try:
+            ps_service.add_match(self._conn, self._device_id, mode, self._user["id"])
+        except DeviceRateNotSetError as error:
             self._error_label.setText(str(error))
             return
         self.refresh()

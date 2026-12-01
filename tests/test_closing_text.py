@@ -140,6 +140,30 @@ def test_phase9_gross_net_waste_and_low_stock_and_drawer_count_appear():
     assert "جرد الدرج: عجز" in text
 
 
+def test_match_summary_shown_per_device_and_as_a_total():
+    day = _day_report(
+        ps_devices=[
+            DeviceStats(
+                device_name="بلاي ستيشن 1", revenue_piasters=25000 + 4000, minutes=37,
+                single_match_count=2, single_match_revenue_piasters=2500,
+                multi_match_count=1, multi_match_revenue_piasters=1500,
+            )
+        ],
+        ps_total_revenue_piasters=29000,
+        match_single_count_total=2, match_single_revenue_piasters_total=2500,
+        match_multi_count_total=1, match_multi_revenue_piasters_total=1500,
+        match_revenue_total_piasters=4000,
+    )
+    text = build_closing_text("ديربي", date(2026, 1, 10), day, _month_report())
+
+    assert "ماتشات: فردي 2 (25.00 ج.م) — مشترك 1 (15.00 ج.م) — إجمالي 40.00 ج.م" in text
+
+
+def test_no_match_line_when_there_are_no_matches():
+    text = build_closing_text("ديربي", date(2026, 1, 10), _day_report(), _month_report())
+    assert "ماتشات" not in text
+
+
 def test_drawer_count_exact_match_line():
     text = build_closing_text(
         "ديربي", date(2026, 1, 10), _day_report(), _month_report(), drawer_count_difference_piasters=0

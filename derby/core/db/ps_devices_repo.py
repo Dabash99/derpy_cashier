@@ -48,6 +48,16 @@ def set_rates(
     conn.commit()
 
 
+def set_match_prices(
+    conn: sqlite3.Connection, device_id: int, single_match_price_piasters: int, multi_match_price_piasters: int
+) -> None:
+    conn.execute(
+        "UPDATE ps_devices SET single_match_price_piasters = ?, multi_match_price_piasters = ? WHERE id = ?",
+        (single_match_price_piasters, multi_match_price_piasters, device_id),
+    )
+    conn.commit()
+
+
 def set_active(conn: sqlite3.Connection, device_id: int, is_active: bool) -> None:
     conn.execute("UPDATE ps_devices SET is_active = ? WHERE id = ?", (1 if is_active else 0, device_id))
     conn.commit()

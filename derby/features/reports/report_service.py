@@ -74,8 +74,12 @@ class CategoryAmount:
 @dataclass
 class DeviceStats:
     device_name: str
-    revenue_piasters: int
-    minutes: int
+    revenue_piasters: int  # ps_time revenue + match revenue (matches count inside PS revenue, per CLAUDE.md)
+    minutes: int  # ps_time only -- a match always adds 0 minutes
+    single_match_count: int = 0
+    single_match_revenue_piasters: int = 0
+    multi_match_count: int = 0
+    multi_match_revenue_piasters: int = 0
 
 
 @dataclass
@@ -100,7 +104,12 @@ class ReportResult:
     top_items_by_revenue: List[ItemStat] = field(default_factory=list)
     sales_by_category: List[CategoryAmount] = field(default_factory=list)
     ps_devices: List[DeviceStats] = field(default_factory=list)
-    ps_total_revenue_piasters: int = 0
+    ps_total_revenue_piasters: int = 0  # ps_time + matches, see DeviceStats.revenue_piasters
+    match_single_count_total: int = 0
+    match_single_revenue_piasters_total: int = 0
+    match_multi_count_total: int = 0
+    match_multi_revenue_piasters_total: int = 0
+    match_revenue_total_piasters: int = 0
     expenses_total_piasters: int = 0
     expenses_by_category: List[CategoryAmount] = field(default_factory=list)
     profit_piasters: int = 0
@@ -211,6 +220,48 @@ def _aggregate_ps_items(rows):
     return devices, total_revenue, total_cost
 
 
+def _aggregate_ps_matches(rows):
+    """Groups match LINES (qty already folded in, see
+    reports_repo.list_ps_match_rows) by device and mode. Returns a
+    per-device dict plus the same figures totalled across every device."""
+    by_device: Dict[str, Dict[str, int]] = {}
+    totals = {"single_count": 0, "single_revenue_piasters": 0, "multi_count": 0, "multi_revenue_piasters": 0}
+    for row in rows:
+        device_name = row["device_name"] or _UNSPECIFIED_CATEGORY
+        stat = by_device.setdefault(
+            device_name, {"single_count": 0, "single_revenue_piasters": 0, "multi_count": 0, "multi_revenue_piasters": 0}
+        )
+        count_key = "single_count" if row["mode"] == "single" else "multi_count"
+        revenue_key = "single_revenue_piasters" if row["mode"] == "single" else "multi_revenue_piasters"
+        stat[count_key] += row["qty"]
+        stat[revenue_key] += row["revenue_piasters"]
+        totals[count_key] += row["qty"]
+        totals[revenue_key] += row["revenue_piasters"]
+    return by_device, totals
+
+
+def _merge_ps_device_stats(time_devices: List[DeviceStats], match_by_device: Dict[str, Dict[str, int]]) -> List[DeviceStats]:
+    """Folds each device's match counts/revenue into its DeviceStats,
+    adding match revenue into revenue_piasters (matches count inside PS
+    revenue) while leaving `minutes` untouched (a match adds 0 minutes).
+    A device with match activity but no ps_time line at all still needs
+    an entry, hence the union below rather than just updating in place."""
+    by_name: Dict[str, DeviceStats] = {device.device_name: device for device in time_devices}
+    for device_name, stat in match_by_device.items():
+        device = by_name.get(device_name)
+        if device is None:
+            device = DeviceStats(device_name=device_name, revenue_piasters=0, minutes=0)
+            by_name[device_name] = device
+        device.single_match_count = stat["single_count"]
+        device.single_match_revenue_piasters = stat["single_revenue_piasters"]
+        device.multi_match_count = stat["multi_count"]
+        device.multi_match_revenue_piasters = stat["multi_revenue_piasters"]
+        device.revenue_piasters += stat["single_revenue_piasters"] + stat["multi_revenue_piasters"]
+    devices = list(by_name.values())
+    devices.sort(key=lambda d: d.revenue_piasters, reverse=True)
+    return devices
+
+
 def _aggregate_expenses_by_category(conn: sqlite3.Connection, expense_rows) -> List[CategoryAmount]:
     totals: Dict[int, int] = {}
     for row in expense_rows:
@@ -301,7 +352,12 @@ def build_report(
     product_cogs = sum(row["cost_piasters"] for row in product_rows)
 
     ps_rows = reports_repo.list_ps_item_rows(conn, order_ids)
-    ps_devices, ps_total_revenue, ps_cogs = _aggregate_ps_items(ps_rows)
+    ps_time_devices, _ps_time_revenue, ps_cogs = _aggregate_ps_items(ps_rows)
+
+    match_rows = reports_repo.list_ps_match_rows(conn, order_ids)
+    match_by_device, match_totals = _aggregate_ps_matches(match_rows)
+    ps_devices = _merge_ps_device_stats(ps_time_devices, match_by_device)
+    ps_total_revenue = sum(device.revenue_piasters for device in ps_devices)  # ps_time + matches
 
     active_expenses = expenses_repo.list_expenses(conn, start_date=start_iso, end_date=end_iso, status="active")
     expenses_total = sum(expense["amount_piasters"] for expense in active_expenses)
@@ -344,6 +400,11 @@ def build_report(
         sales_by_category=sales_by_category,
         ps_devices=ps_devices,
         ps_total_revenue_piasters=ps_total_revenue,
+        match_single_count_total=match_totals["single_count"],
+        match_single_revenue_piasters_total=match_totals["single_revenue_piasters"],
+        match_multi_count_total=match_totals["multi_count"],
+        match_multi_revenue_piasters_total=match_totals["multi_revenue_piasters"],
+        match_revenue_total_piasters=match_totals["single_revenue_piasters"] + match_totals["multi_revenue_piasters"],
         expenses_total_piasters=expenses_total,
         expenses_by_category=expenses_by_category,
         profit_piasters=profit,

@@ -254,6 +254,9 @@ POS_PS_SESSION_RUNNING_HINT = "لا يمكن الدفع أثناء تشغيل ج
 POS_PS_PROVISIONAL_LINE = "{device} - {mode} (شغالة) — تقديري: {price}"
 POS_REMOVE_PS_LINE_CONFIRM_TITLE = "حذف جلسة بلاي ستيشن"
 POS_REMOVE_PS_LINE_CONFIRM_MESSAGE = "حذف هذا السطر يحتاج موافقة صاحب الكافيه. هل تريد الاستمرار؟"
+POS_REMOVE_MATCH_CONFIRM_TITLE = "حذف ماتش"
+POS_REMOVE_MATCH_LINE_CONFIRM_MESSAGE = "حذف هذا الماتش يحتاج موافقة صاحب الكافيه. هل تريد الاستمرار؟"
+POS_REMOVE_MATCH_ONE_CONFIRM_MESSAGE = "حذف ماتش واحد من هذا السطر يحتاج موافقة صاحب الكافيه. هل تريد الاستمرار؟"
 
 # --- Add-on selection dialog ---------------------------------------------
 ADDON_DIALOG_TITLE = "اختر الإضافات"
@@ -376,12 +379,22 @@ PS_ERROR_SESSION_RUNNING = "في جلسة شغالة، أوقفها الأول"
 
 PS_LINE_NOTE = "{device} - {mode} — من {start} إلى {stop} — {minutes} دقيقة"
 
+# --- ماتشات (fixed-price matches, independent of the hourly rate) ----------
+PS_MATCH_SINGLE_BUTTON = "ماتش فردي"
+PS_MATCH_MULTI_BUTTON = "ماتش مشترك"
+PS_MATCH_SINGLE_LINE_NAME = "ماتش فردي - {device}"
+PS_MATCH_MULTI_LINE_NAME = "ماتش مشترك - {device}"
+PS_MATCH_COUNTS_LABEL = "ماتشات: فردي {single_count} — مشترك {multi_count}"
+PS_ERROR_MATCH_PRICE_NOT_SET = "لم يتم ضبط سعر الماتش {mode} لهذا الجهاز، اضبطه من إدارة الأجهزة أولًا"
+
 PS_DEVICE_ADD_BUTTON = "إضافة جهاز"
 PS_DEVICE_NAME_PLACEHOLDER = "اسم الجهاز"
 PS_DEVICE_RENAME_BUTTON = "تعديل الاسم"
 PS_DEVICE_SINGLE_RATE_LABEL = "سعر Single (جنيه/ساعة)"
 PS_DEVICE_MULTI_RATE_LABEL = "سعر Multi (جنيه/ساعة)"
 PS_DEVICE_SAVE_RATES_BUTTON = "حفظ الأسعار"
+PS_DEVICE_SINGLE_MATCH_PRICE_LABEL = "سعر الماتش فردي (جنيه)"
+PS_DEVICE_MULTI_MATCH_PRICE_LABEL = "سعر الماتش مشترك (جنيه)"
 PS_DEVICE_DEACTIVATE_BUTTON = "تعطيل"
 PS_DEVICE_REACTIVATE_BUTTON = "تفعيل"
 PS_DEVICE_ERROR_NAME_REQUIRED = "من فضلك اكتب اسم الجهاز"
@@ -541,6 +554,11 @@ REPORTS_COLUMN_HOURS = "عدد الساعات"
 REPORTS_COLUMN_METHOD = "الطريقة"
 REPORTS_COLUMN_COUNT = "العدد"
 REPORTS_COLUMN_TOTAL = "الإجمالي"
+REPORTS_COLUMN_MATCHES = "الماتشات"
+REPORTS_PS_MATCH_CELL = "فردي {single_count} ({single_revenue}) — مشترك {multi_count} ({multi_revenue})"
+REPORTS_PS_MATCH_TOTAL_LABEL = (
+    "ماتشات: فردي {single_count} ({single_revenue}) — مشترك {multi_count} ({multi_revenue}) — إجمالي {total}"
+)
 
 # --- Daily stats dashboard (إحصائيات اليوم) ----------------------------------
 DASHBOARD_TITLE = "إحصائيات اليوم"

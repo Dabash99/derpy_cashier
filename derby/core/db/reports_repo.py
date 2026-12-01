@@ -57,3 +57,24 @@ def list_ps_item_rows(conn: sqlite3.Connection, order_ids: Sequence[int]) -> Lis
         """.format(placeholders),
         tuple(order_ids),
     ).fetchall()
+
+
+def list_ps_match_rows(conn: sqlite3.Connection, order_ids: Sequence[int]) -> List[sqlite3.Row]:
+    """One row per ماتش line of the given (paid) orders (qty already
+    folded into the line, so revenue/qty here are per-LINE, not per
+    press -- see ps_matches' 1:1-with-its-order_item shape). A line whose
+    match was later removed (voided) no longer exists in order_items, so
+    it is excluded automatically, same as list_ps_item_rows above."""
+    if not order_ids:
+        return []
+    placeholders = ",".join("?" for _ in order_ids)
+    return conn.execute(
+        """
+        SELECT oi.line_total_piasters AS revenue_piasters, oi.qty AS qty,
+               pm.mode AS mode, pm.device_name_snapshot AS device_name
+        FROM order_items oi
+        JOIN ps_matches pm ON pm.id = oi.ps_match_id
+        WHERE oi.kind = 'ps_match' AND oi.order_id IN ({0})
+        """.format(placeholders),
+        tuple(order_ids),
+    ).fetchall()

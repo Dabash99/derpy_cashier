@@ -9,6 +9,7 @@ from derby.core.db import (
     orders_repo,
     products_repo,
     ps_devices_repo,
+    ps_matches_repo,
     ps_sessions_repo,
     tables_repo,
     users_repo,
@@ -404,3 +405,192 @@ def test_free_device_state(db_conn, device):
     assert state["running_session"] is None
     assert state["order"] is None
     assert state["elapsed_seconds"] == 0
+
+
+# --- matches (fixed price, no minimum, no rounding) -------------------------
+
+
+def _set_match_prices(db_conn, device_id, single_egp, multi_egp):
+    ps_devices_repo.set_match_prices(db_conn, device_id, single_egp * 100, multi_egp * 100)
+
+
+def test_add_match_blocked_when_price_is_zero(db_conn, device, owner):
+    with pytest.raises(DeviceRateNotSetError):
+        ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+
+
+def test_add_match_creates_device_order_and_line_with_no_rounding(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 17, 25)  # an amount that would round under the hourly rules
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+
+    assert item["kind"] == "ps_match"
+    assert item["qty"] == 1
+    assert item["line_total_piasters"] == 1700  # exact snapshot, never rounded
+    order = orders_repo.get_open_order_for_device(db_conn, device["id"])
+    assert order is not None
+    assert order["id"] == item["order_id"]
+
+
+def test_add_match_single_and_multi_prices_are_independent(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 35)
+    single_item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    multi_item = ps_service.add_match(db_conn, device["id"], "multi", owner["id"])
+
+    assert single_item["line_total_piasters"] == 2000
+    assert multi_item["line_total_piasters"] == 3500
+    assert single_item["id"] != multi_item["id"]
+
+
+def test_add_match_never_requires_a_minimum_even_with_ps_min_minutes_set(db_conn, device, owner):
+    from derby.core.db import settings_repo
+
+    settings_repo.set_value(db_conn, "ps_min_minutes", "30")
+    _set_match_prices(db_conn, device["id"], 10, 15)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    assert item["line_total_piasters"] == 1000  # the hourly per-visit minimum never applies to a match
+
+
+def test_repeated_press_at_same_price_merges_into_one_line_by_qty(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    first = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    second = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    third = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+
+    assert first["id"] == second["id"] == third["id"]
+    order_id = first["order_id"]
+    items = orders_repo.list_order_items(db_conn, order_id)
+    assert len(items) == 1
+    assert items[0]["qty"] == 3
+    assert items[0]["line_total_piasters"] == 6000
+
+
+def test_price_change_after_adding_does_not_alter_existing_line_and_starts_a_new_one(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    first = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+
+    _set_match_prices(db_conn, device["id"], 25, 30)  # price changes mid-visit
+    second = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+
+    order_id = first["order_id"]
+    items = {item["id"]: item for item in orders_repo.list_order_items(db_conn, order_id)}
+    assert len(items) == 2  # a new line, the old one untouched
+    assert items[first["id"]]["qty"] == 1
+    assert items[first["id"]]["line_total_piasters"] == 2000  # unaffected by the later price change
+    assert items[second["id"]]["line_total_piasters"] == 2500
+
+
+def test_match_and_ps_time_coexist_as_separate_lines_on_the_same_order(db_conn, device, owner):
+    _set_rates(db_conn, device["id"], 40, 60)
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    from derby.core.utils.time_utils import utc_now
+
+    t0 = utc_now()
+    session = ps_service.start_session(db_conn, device["id"], "single", owner["id"], now=t0)
+    ps_service.stop_session(db_conn, device["id"], owner["id"], now=t0 + timedelta(minutes=35))
+    match_item = ps_service.add_match(db_conn, device["id"], "multi", owner["id"])
+
+    items = orders_repo.list_order_items(db_conn, session["order_id"])
+    kinds = {item["kind"] for item in items}
+    assert kinds == {"ps_time", "ps_match"}
+    assert match_item["order_id"] == session["order_id"]
+
+
+def test_match_counts_for_order(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    ps_service.add_match(db_conn, device["id"], "multi", owner["id"])
+
+    counts = ps_service.match_counts_for_order(db_conn, item["order_id"])
+    assert counts == {"single": 2, "multi": 1}
+
+
+# --- removing a match line (owner approval) ----------------------------------
+
+
+def test_remove_match_requires_owner_approval_cashier_pin_rejected(db_conn, device, owner, cashier):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+
+    with pytest.raises(WrongApprovalPinError):
+        ps_service.remove_match(db_conn, item["order_id"], item["id"], cashier, approving_pin="2222")
+
+
+def test_remove_match_one_at_a_time_decrements_qty_and_keeps_the_rest(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    ps_service.add_match(db_conn, device["id"], "single", owner["id"])  # qty 3
+
+    ps_service.remove_match(db_conn, item["order_id"], item["id"], owner, qty_to_remove=1)
+
+    remaining = orders_repo.get_order_item(db_conn, item["id"])
+    assert remaining is not None
+    assert remaining["qty"] == 2
+    assert remaining["line_total_piasters"] == 4000
+
+
+def test_remove_match_whole_line_voids_the_match_row(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    match = ps_matches_repo.get_match_for_order_item(db_conn, item["id"])
+
+    ps_service.remove_match(db_conn, item["order_id"], item["id"], owner, qty_to_remove=item["qty"])
+
+    assert orders_repo.get_order_item(db_conn, item["id"]) is None
+    voided = ps_matches_repo.get_match(db_conn, match["id"])
+    assert voided is not None  # kept, never deleted
+    assert voided["voided_at_utc"] is not None
+    assert voided["order_item_id"] is None
+
+
+def test_remove_match_as_owner_logs_audit_with_approver(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    ps_service.remove_match(db_conn, item["order_id"], item["id"], owner, qty_to_remove=1)
+
+    row = db_conn.execute("SELECT * FROM audit_log WHERE action = 'ps_match_removed' ORDER BY id DESC LIMIT 1").fetchone()
+    assert row is not None
+    assert "approved_by={0}".format(owner["id"]) in row["details"]
+
+
+# --- pay / void / move_order with a match line -------------------------------
+
+
+def test_pay_not_blocked_by_a_match_alone(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    paid = orders_service.pay(db_conn, item["order_id"], "cash", owner)
+    assert paid["status"] == "paid"
+    assert paid["total_piasters"] == 2000
+
+
+def test_void_paid_order_with_match_reverses_it(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    paid = orders_service.pay(db_conn, item["order_id"], "cash", owner)
+
+    voided = orders_service.void(db_conn, paid["id"], "اختبار", owner)
+    assert voided["status"] == "void"
+
+
+def test_move_order_with_match_carries_it_to_the_new_location(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    table = tables_repo.list_tables(db_conn)[0]
+
+    moved = orders_service.move_order(db_conn, item["order_id"], table["id"], owner)
+    assert moved["table_id"] == table["id"]
+    assert moved["device_id"] is None
+    items = orders_repo.list_order_items(db_conn, moved["id"])
+    assert len(items) == 1
+    assert items[0]["kind"] == "ps_match"
+
+
+def test_match_cost_at_sale_is_zero_on_pay(db_conn, device, owner):
+    _set_match_prices(db_conn, device["id"], 20, 30)
+    item = ps_service.add_match(db_conn, device["id"], "single", owner["id"])
+    orders_service.pay(db_conn, item["order_id"], "cash", owner)
+
+    paid_item = orders_repo.get_order_item(db_conn, item["id"])
+    assert paid_item["cost_at_sale_piasters"] == 0

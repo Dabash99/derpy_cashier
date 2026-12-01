@@ -325,6 +325,76 @@ def test_migration_9_backfill_is_idempotent_across_app_restarts(tmp_path):
     conn2.close()
 
 
+def test_migration_18_preserves_existing_devices_and_order_items(tmp_path):
+    """A cafe already on the previous schema must keep its ps_devices rows
+    (with the two new match-price columns defaulting to 0) and its
+    order_items rows (still readable, kind CHECK now widened) when it
+    upgrades to the ماتشات migration."""
+    from derby.core.db import ps_devices_repo
+    from derby.core.utils.time_utils import to_utc_iso, utc_now
+
+    db_path = tmp_path / "upgrade_ps_matches.db"
+    conn = connect(db_path)
+    conn.execute("BEGIN")
+    for migration in MIGRATIONS[:17]:
+        migration(conn)
+    conn.execute("PRAGMA user_version = 17")
+    conn.commit()
+
+    owner_id = users_repo.create_user(conn, "Owner", users_repo.ROLE_OWNER, "1234")
+    device = ps_devices_repo.list_devices(conn)[0]
+    order_id = orders_repo.create_order(conn, None, owner_id, device_id=device["id"])
+    # orders_repo.create_order_item always targets the CURRENT schema (it now
+    # writes a ps_match_id column migration 18 adds) -- insert directly
+    # against the pre-migration-18 schema instead, same reasoning as
+    # _insert_order_pre_migration_8 above.
+    item_id = conn.execute(
+        "INSERT INTO order_items (order_id, kind, name_snapshot, unit_price_snapshot_piasters, qty, "
+        "line_total_piasters, created_at_utc) VALUES (?, 'product', 'صنف', 1000, 1, 1000, ?)",
+        (order_id, to_utc_iso(utc_now())),
+    ).lastrowid
+    conn.commit()
+
+    run_pending_migrations(conn)  # applies migration 18 on top
+
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+    upgraded_device = ps_devices_repo.get_device(conn, device["id"])
+    assert upgraded_device["single_match_price_piasters"] == 0
+    assert upgraded_device["multi_match_price_piasters"] == 0
+
+    item = orders_repo.get_order_item(conn, item_id)
+    assert item is not None
+    assert item["kind"] == "product"
+    assert item["name_snapshot"] == "صنف"
+
+    tables_in_db = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "ps_matches" in tables_in_db
+
+    # The widened CHECK now accepts 'ps_match'.
+    conn.execute(
+        "INSERT INTO order_items (order_id, kind, name_snapshot, unit_price_snapshot_piasters, qty, "
+        "line_total_piasters, created_at_utc) VALUES (?, 'ps_match', 'ماتش فردي', 2000, 1, 2000, '2026-01-01T00:00:00+00:00')",
+        (order_id,),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_migration_18_fresh_db_has_match_columns_and_table(tmp_path):
+    conn = connect(tmp_path / "fresh_ps_matches.db")
+    run_pending_migrations(conn)
+
+    from derby.core.db import ps_devices_repo
+
+    for device in ps_devices_repo.list_devices(conn):
+        assert device["single_match_price_piasters"] == 0
+        assert device["multi_match_price_piasters"] == 0
+
+    tables_in_db = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "ps_matches" in tables_in_db
+    conn.close()
+
+
 def test_migration_8_preserves_phase_7_data(tmp_path):
     """A cafe already running the supplies list must keep its data when
     it upgrades to orders.label."""

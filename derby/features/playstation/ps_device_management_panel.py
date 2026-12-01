@@ -77,10 +77,19 @@ class PsDeviceManagementPanel(QWidget):
         rates_row.addWidget(QLabel(ar.PS_DEVICE_MULTI_RATE_LABEL))
         self._multi_rate_input = QLineEdit()
         rates_row.addWidget(self._multi_rate_input)
+        layout.addLayout(rates_row)
+
+        match_prices_row = QHBoxLayout()
+        match_prices_row.addWidget(QLabel(ar.PS_DEVICE_SINGLE_MATCH_PRICE_LABEL))
+        self._single_match_price_input = QLineEdit()
+        match_prices_row.addWidget(self._single_match_price_input)
+        match_prices_row.addWidget(QLabel(ar.PS_DEVICE_MULTI_MATCH_PRICE_LABEL))
+        self._multi_match_price_input = QLineEdit()
+        match_prices_row.addWidget(self._multi_match_price_input)
         save_rates_button = QPushButton(ar.PS_DEVICE_SAVE_RATES_BUTTON)
         save_rates_button.clicked.connect(self._on_save_rates)
-        rates_row.addWidget(save_rates_button)
-        layout.addLayout(rates_row)
+        match_prices_row.addWidget(save_rates_button)
+        layout.addLayout(match_prices_row)
 
         actions_row = QHBoxLayout()
         up_button = QPushButton(ar.MENU_CATEGORY_MOVE_UP_BUTTON)
@@ -128,6 +137,8 @@ class PsDeviceManagementPanel(QWidget):
             self._rename_input.setText(device["name"])
             self._single_rate_input.setText(piasters_to_plain_text(device["single_rate_piasters_per_hour"]))
             self._multi_rate_input.setText(piasters_to_plain_text(device["multi_rate_piasters_per_hour"]))
+            self._single_match_price_input.setText(piasters_to_plain_text(device["single_match_price_piasters"]))
+            self._multi_match_price_input.setText(piasters_to_plain_text(device["multi_match_price_piasters"]))
             self._toggle_active_button.setText(
                 ar.PS_DEVICE_REACTIVATE_BUTTON if not device["is_active"] else ar.PS_DEVICE_DEACTIVATE_BUTTON
             )
@@ -161,10 +172,13 @@ class PsDeviceManagementPanel(QWidget):
         try:
             single_rate = parse_product_price(self._single_rate_input.text())
             multi_rate = parse_product_price(self._multi_rate_input.text())
+            single_match_price = parse_product_price(self._single_match_price_input.text())
+            multi_match_price = parse_product_price(self._multi_match_price_input.text())
         except ValueError:
             self._message_label.setText(ar.PS_DEVICE_ERROR_RATE_INVALID)
             return
         ps_service.set_rates(self._conn, device_id, single_rate, multi_rate, self._user["id"])
+        ps_service.set_match_prices(self._conn, device_id, single_match_price, multi_match_price, self._user["id"])
         self.reload()
         self.devices_changed.emit()
 

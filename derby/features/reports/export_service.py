@@ -61,6 +61,7 @@ def report_sections(report: ReportResult) -> List[ExportSection]:
             ["الربح الصافي", report.net_profit_piasters],
             ["إيرادات الكافيه", report.food_drinks_revenue_piasters],
             ["إيرادات البلايستيشن", report.ps_total_revenue_piasters],
+            ["إيرادات الماتشات (ضمن إيرادات البلايستيشن)", report.match_revenue_total_piasters],
             ["تكلفة الهالك", report.waste_cost_piasters],
         ],
         money_columns=(1,),
@@ -97,9 +98,19 @@ def report_sections(report: ReportResult) -> List[ExportSection]:
     )
     ps_devices = ExportSection(
         "البلاي ستيشن",
-        ["الجهاز", "الإيراد (ج.م)", "عدد الساعات"],
-        [[d.device_name, d.revenue_piasters, _hours_minutes(d.minutes)] for d in report.ps_devices],
-        money_columns=(1,),
+        [
+            "الجهاز", "الإيراد (ج.م)", "عدد الساعات",
+            "ماتش فردي (عدد)", "ماتش فردي (ج.م)", "ماتش مشترك (عدد)", "ماتش مشترك (ج.م)",
+        ],
+        [
+            [
+                d.device_name, d.revenue_piasters, _hours_minutes(d.minutes),
+                d.single_match_count, d.single_match_revenue_piasters,
+                d.multi_match_count, d.multi_match_revenue_piasters,
+            ]
+            for d in report.ps_devices
+        ],
+        money_columns=(1, 4, 6),
     )
     expenses_by_category = ExportSection(
         "المصروفات حسب النوع",

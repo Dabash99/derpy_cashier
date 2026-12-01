@@ -205,6 +205,73 @@ def test_info_counters_open_orders_and_running_sessions(db_conn):
     assert owner is not None  # sanity
 
 
+def _add_paid_match(conn, order_id, device_id, mode, unit_price, qty, user_id):
+    device_name = conn.execute("SELECT name FROM ps_devices WHERE id = ?", (device_id,)).fetchone()[0]
+    match_id = conn.execute(
+        """
+        INSERT INTO ps_matches (device_id, order_id, mode, price_snapshot_piasters, device_name_snapshot, created_by, created_at_utc)
+        VALUES (?, ?, ?, ?, ?, ?, '2026-01-10T00:00:00+00:00')
+        """,
+        (device_id, order_id, mode, unit_price, device_name, user_id),
+    ).lastrowid
+    line_total = unit_price * qty
+    item_id = orders_repo.create_order_item(
+        conn, order_id, "ps_match", None, "ماتش - {0}".format(device_name), unit_price, qty, line_total, ps_match_id=match_id
+    )
+    conn.execute("UPDATE ps_matches SET order_item_id = ? WHERE id = ?", (item_id, match_id))
+    conn.commit()
+    return line_total
+
+
+def test_matches_count_inside_ps_revenue_with_zero_minutes_and_report_their_own_totals(db_conn):
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    device = ps_devices_repo.list_devices(db_conn)[0]
+
+    order_id = orders_repo.create_order(db_conn, None, owner_id)
+    single_total = _add_paid_match(db_conn, order_id, device["id"], "single", 2000, 2, owner_id)  # 40.00
+    multi_total = _add_paid_match(db_conn, order_id, device["id"], "multi", 3000, 1, owner_id)  # 30.00
+    orders_repo.update_order_totals(db_conn, order_id, single_total + multi_total, 0, single_total + multi_total)
+    orders_repo.mark_order_paid(db_conn, order_id, orders_repo.next_invoice_no(db_conn), owner_id, "2026-01-10", "cash")
+
+    report = report_service.build_report(db_conn, date(2026, 1, 10), date(2026, 1, 10), today=date(2026, 1, 10))
+
+    # Matches count inside PS revenue...
+    assert report.ps_total_revenue_piasters == single_total + multi_total
+    assert len(report.ps_devices) == 1
+    device_stats = report.ps_devices[0]
+    assert device_stats.revenue_piasters == single_total + multi_total
+    # ...but add zero PS hours.
+    assert device_stats.minutes == 0
+    # Per-device and total match breakdowns are both reported.
+    assert device_stats.single_match_count == 2
+    assert device_stats.single_match_revenue_piasters == single_total
+    assert device_stats.multi_match_count == 1
+    assert device_stats.multi_match_revenue_piasters == multi_total
+    assert report.match_single_count_total == 2
+    assert report.match_single_revenue_piasters_total == single_total
+    assert report.match_multi_count_total == 1
+    assert report.match_multi_revenue_piasters_total == multi_total
+    assert report.match_revenue_total_piasters == single_total + multi_total
+
+
+def test_matches_and_ps_time_revenue_combine_on_the_same_device(db_conn):
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    device = ps_devices_repo.list_devices(db_conn)[0]
+
+    order = _paid_order(
+        db_conn, "2026-01-10", "cash", [], device_item=(device["id"], 2500, 37, "single"), user_id=owner_id
+    )
+    match_total = _add_paid_match(db_conn, order["id"], device["id"], "multi", 2000, 1, owner_id)
+    orders_repo.update_order_totals(db_conn, order["id"], order["subtotal_piasters"] + match_total, 0, order["total_piasters"] + match_total)
+
+    report = report_service.build_report(db_conn, date(2026, 1, 10), date(2026, 1, 10), today=date(2026, 1, 10))
+    assert len(report.ps_devices) == 1
+    device_stats = report.ps_devices[0]
+    assert device_stats.minutes == 37  # untouched by the match
+    assert device_stats.revenue_piasters == 2500 + match_total
+    assert report.ps_total_revenue_piasters == 2500 + match_total
+
+
 def test_empty_period_does_not_crash(db_conn):
     report = report_service.build_report(db_conn, date(2026, 3, 1), date(2026, 3, 31), today=date(2026, 3, 31))
     assert report.invoice_count == 0

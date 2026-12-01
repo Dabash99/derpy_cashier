@@ -211,6 +211,11 @@ def apply_sale_deductions(conn: sqlite3.Connection, order_id: int, user_id: Opti
             orders_repo.set_cost_at_sale(conn, item["id"], line_cost, commit=False)
         elif item["kind"] == "ps_time":
             orders_repo.set_cost_at_sale(conn, item["id"], _ps_item_cost(conn, item), commit=False)
+        elif item["kind"] == "ps_match":
+            # A match has no stock and no per-hour electricity/wear cost
+            # (that setting only applies to billed TIME) -- 0, not NULL,
+            # same "sold with no cost" convention as a no-recipe product.
+            orders_repo.set_cost_at_sale(conn, item["id"], 0, commit=False)
 
 
 def _ps_item_cost(conn: sqlite3.Connection, order_item: sqlite3.Row) -> int:

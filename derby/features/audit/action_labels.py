@@ -39,6 +39,9 @@ ACTION_LABELS: Dict[str, str] = {
     "ps_device_renamed": "تعديل اسم جهاز",
     "ps_device_rate_changed": "تغيير تعريفة جهاز",
     "ps_consistency_repair": "إصلاح تلقائي لجلسة بلايستيشن",
+    "ps_match_added": "إضافة ماتش",
+    "ps_match_removed": "حذف ماتش",
+    "ps_match_price_changed": "تغيير سعر الماتش",
     # Expenses
     "expense_created": "تسجيل مصروف",
     "expense_voided": "إبطال مصروف",

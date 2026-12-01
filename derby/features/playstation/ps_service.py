@@ -8,7 +8,15 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from derby.core.db import audit_repo, orders_repo, ps_devices_repo, ps_sessions_repo, settings_repo
+from derby.core import audit_service
+from derby.core.db import (
+    audit_repo,
+    orders_repo,
+    ps_devices_repo,
+    ps_matches_repo,
+    ps_sessions_repo,
+    settings_repo,
+)
 from derby.core.events import bus
 from derby.core.i18n import ar
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo, to_utc_iso, utc_now
@@ -149,6 +157,139 @@ def _stop_session_internal(conn: sqlite3.Connection, session: sqlite3.Row, now, 
         raise
 
 
+# --- matches (fixed price, no minimum, no rounding, zero minutes) ----------
+
+
+def _match_price_for_mode(device: sqlite3.Row, mode: str) -> int:
+    return device["single_match_price_piasters"] if mode == MODE_SINGLE else device["multi_match_price_piasters"]
+
+
+def _match_line_name(device_name: str, mode: str) -> str:
+    template = ar.PS_MATCH_SINGLE_LINE_NAME if mode == MODE_SINGLE else ar.PS_MATCH_MULTI_LINE_NAME
+    return template.format(device=device_name)
+
+
+def match_counts_for_order(conn: sqlite3.Connection, order_id: int) -> dict:
+    """Live "ماتشات: فردي N — مشترك M" counts for the device card --
+    summed over each active line's order_items.qty (not a row count: a
+    repeated press at the same price merges into one line's qty)."""
+    counts = {MODE_SINGLE: 0, MODE_MULTI: 0}
+    for match in ps_matches_repo.list_active_matches_for_order(conn, order_id):
+        if match["order_item_id"] is None:
+            continue
+        item = orders_repo.get_order_item(conn, match["order_item_id"])
+        if item is not None:
+            counts[match["mode"]] += item["qty"]
+    return counts
+
+
+def add_match(conn: sqlite3.Connection, device_id: int, mode: str, user_id: int) -> sqlite3.Row:
+    """Adds exactly one ماتش (fixed-price match) of `mode` to this
+    device's current order, at the device's CURRENT match price snapshot
+    -- a later price change never alters an already-added line (same
+    snapshot discipline as a ps_time session's rate_snapshot_piasters_
+    per_hour). A repeated press at the same price merges into the
+    existing line's qty instead of creating a new line; a press after
+    the price changed starts a separate new line (see
+    ps_matches_repo.find_active_line and its unique index). Never
+    triggers the per-visit minimum and never rounds -- it is not a
+    session, so pricing.py's billed-minutes rules never apply to it.
+
+    Commits exactly once (or rolls back everything), same as
+    _stop_session_internal above, so rapid repeated presses are each a
+    clean, independent, atomic action.
+    """
+    device = ps_devices_repo.get_device(conn, device_id)
+    price = _match_price_for_mode(device, mode)
+    if price <= 0:
+        raise DeviceRateNotSetError(ar.PS_ERROR_MATCH_PRICE_NOT_SET.format(mode=_MODE_LABELS[mode]))
+
+    order = orders_service.get_or_create_device_order(conn, device_id, user_id)
+
+    try:
+        existing = ps_matches_repo.find_active_line(conn, order["id"], device_id, mode, price)
+        if existing is not None and existing["order_item_id"] is not None:
+            item = orders_repo.get_order_item(conn, existing["order_item_id"])
+            new_qty = item["qty"] + 1
+            orders_repo.update_item_qty(conn, item["id"], new_qty, price * new_qty, commit=False)
+            item_id = item["id"]
+        else:
+            match_id = ps_matches_repo.create_match(
+                conn, device_id, order["id"], mode, price, device["name"], user_id, commit=False
+            )
+            item_id = orders_repo.create_order_item(
+                conn, order["id"], "ps_match", None, _match_line_name(device["name"], mode), price, 1, price,
+                ps_match_id=match_id, commit=False,
+            )
+            ps_matches_repo.link_order_item(conn, match_id, item_id, commit=False)
+        orders_service.recompute_totals(conn, order["id"], commit=False)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    audit_repo.log(
+        conn,
+        "ps_match_added",
+        user_id=user_id,
+        details="device={0} order={1} mode={2} price={3}".format(device_id, order["id"], mode, price),
+    )
+    bus.notify()
+    return orders_repo.get_order_item(conn, item_id)
+
+
+def remove_match(
+    conn: sqlite3.Connection,
+    order_id: int,
+    item_id: int,
+    requesting_user: sqlite3.Row,
+    approving_pin: Optional[str] = None,
+    qty_to_remove: int = 1,
+) -> sqlite3.Row:
+    """Removes `qty_to_remove` units from a ماتش line before payment (owner
+    approval required for a cashier, same mechanism as remove_ps_item).
+    Removing the line's last unit voids its ps_matches row (kept forever,
+    never deleted) and deletes the order_items row, exactly like a ps_time
+    line's removal; removing fewer than the full qty just shrinks it,
+    following the cart's existing qty pattern.
+    """
+    order = orders_repo.get_order(conn, order_id)
+    if order["status"] != "open":
+        raise InvalidTransitionError("order {0} is not open (status={1})".format(order_id, order["status"]))
+    item = orders_repo.get_order_item(conn, item_id)
+    if item is None or item["kind"] != "ps_match":
+        raise InvalidTransitionError("item {0} is not a ps_match line".format(item_id))
+    if qty_to_remove < 1 or qty_to_remove > item["qty"]:
+        raise InvalidTransitionError("qty_to_remove must be between 1 and the line's qty")
+
+    approver_id = owner_approval.resolve_approver(conn, requesting_user, approving_pin)
+    match = ps_matches_repo.get_match_for_order_item(conn, item_id)
+
+    try:
+        remaining_qty = item["qty"] - qty_to_remove
+        if remaining_qty <= 0:
+            if match is not None:
+                ps_matches_repo.mark_voided(conn, match["id"], requesting_user["id"], commit=False)
+            orders_repo.delete_order_item(conn, item_id, commit=False)
+        else:
+            unit_price = item["unit_price_snapshot_piasters"]
+            orders_repo.update_item_qty(conn, item_id, remaining_qty, unit_price * remaining_qty, commit=False)
+        orders_service.recompute_totals(conn, order_id, commit=False)
+        audit_repo.log(
+            conn,
+            "ps_match_removed",
+            user_id=requesting_user["id"],
+            details="order={0} item={1} qty_removed={2} approved_by={3}".format(
+                order_id, item_id, qty_to_remove, approver_id
+            ),
+        )
+    except Exception:
+        conn.rollback()
+        raise
+    bus.notify()
+    return orders_repo.get_order(conn, order_id)
+
+
 # --- live state (for the PlayStation screen cards) --------------------------
 
 
@@ -255,6 +396,29 @@ def set_rates(
             old["multi_rate_piasters_per_hour"],
             multi_rate_piasters_per_hour,
         ),
+    )
+
+
+def set_match_prices(
+    conn: sqlite3.Connection, device_id: int, single_match_price_piasters: int, multi_match_price_piasters: int, user_id: int
+) -> None:
+    old = ps_devices_repo.get_device(conn, device_id)
+    ps_devices_repo.set_match_prices(conn, device_id, single_match_price_piasters, multi_match_price_piasters)
+    audit_service.log(
+        conn,
+        "ps_match_price_changed",
+        user_id=user_id,
+        entity_type="ps_device",
+        entity_id=device_id,
+        summary_ar="تغيير سعر الماتش لجهاز #{0}".format(device_id),
+        details={
+            "device_id": device_id,
+            "single_match_price_before": old["single_match_price_piasters"],
+            "single_match_price_after": single_match_price_piasters,
+            "multi_match_price_before": old["multi_match_price_piasters"],
+            "multi_match_price_after": multi_match_price_piasters,
+        },
+        severity=audit_service.SEVERITY_WARNING,
     )
 
 
