@@ -7,7 +7,10 @@ import sqlite3
 from PySide2.QtCore import Signal
 from PySide2.QtWidgets import (
     QCheckBox,
+    QComboBox,
+    QFileDialog,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -20,8 +23,10 @@ from derby.core import audit_service
 from derby.core.db import settings_repo
 from derby.core.events import bus
 from derby.core.i18n import ar
+from derby.features.playstation import ps_alarm_catalog, ps_alarm_sound
 
 _CLOSE_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_BROWSE_SENTINEL = "__browse__"
 _AUDITED_KEYS = (
     ("cafe_name", ar.SETTINGS_CAFE_NAME_LABEL),
     ("business_close_time", ar.SETTINGS_CLOSE_TIME_LABEL),
@@ -31,6 +36,8 @@ _AUDITED_KEYS = (
     ("ps_alarm_sound_enabled", ar.SETTINGS_PS_ALARM_SOUND_LABEL),
     ("ps_prewarn_minutes", ar.SETTINGS_PS_PREWARN_MINUTES_LABEL),
     ("ps_alarm_repeat_seconds", ar.SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL),
+    ("ps_alarm_sound", ar.SETTINGS_PS_ALARM_SOUND_FILE_LABEL),
+    ("ps_alarm_volume", ar.SETTINGS_PS_ALARM_VOLUME_LABEL),
 )
 
 
@@ -76,6 +83,28 @@ class GeneralSettingsForm(QWidget):
         self._ps_alarm_repeat_seconds_input.setRange(3, 120)
         form.addRow(ar.SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL, self._ps_alarm_repeat_seconds_input)
 
+        self._selected_sound_key = None
+        self._ps_alarm_sound_combo = QComboBox()
+        self._ps_alarm_sound_combo.currentIndexChanged.connect(self._on_sound_combo_changed)
+        form.addRow(ar.SETTINGS_PS_ALARM_SOUND_FILE_LABEL, self._ps_alarm_sound_combo)
+
+        self._ps_alarm_volume_input = QSpinBox()
+        self._ps_alarm_volume_input.setRange(0, 100)
+        form.addRow(ar.SETTINGS_PS_ALARM_VOLUME_LABEL, self._ps_alarm_volume_input)
+
+        sound_buttons_row = QHBoxLayout()
+        test_sound_button = QPushButton(ar.SETTINGS_PS_ALARM_TEST_SOUND_BUTTON)
+        test_sound_button.clicked.connect(self._on_test_sound)
+        sound_buttons_row.addWidget(test_sound_button)
+        stop_sound_button = QPushButton(ar.SETTINGS_PS_ALARM_STOP_SOUND_BUTTON)
+        stop_sound_button.clicked.connect(self._on_stop_sound)
+        sound_buttons_row.addWidget(stop_sound_button)
+        form.addRow("", sound_buttons_row)
+
+        volume_hint_label = QLabel(ar.SETTINGS_PS_ALARM_VOLUME_HINT)
+        volume_hint_label.setWordWrap(True)
+        form.addRow("", volume_hint_label)
+
         # whatsapp_number and the backup folders moved to the dedicated
         # "النسخ الاحتياطي والإقفال" tab (Phase 7), which has richer
         # validation (Egyptian-number hint, same-drive warning, folder
@@ -112,6 +141,9 @@ class GeneralSettingsForm(QWidget):
         self._ps_alarm_sound_checkbox.setChecked(values.get("ps_alarm_sound_enabled", "1") == "1")
         self._ps_prewarn_minutes_input.setValue(int(values.get("ps_prewarn_minutes") or "5"))
         self._ps_alarm_repeat_seconds_input.setValue(int(values.get("ps_alarm_repeat_seconds") or "10"))
+        self._selected_sound_key = values.get("ps_alarm_sound") or ps_alarm_catalog.default_sound_key()
+        self._reload_sound_options()
+        self._ps_alarm_volume_input.setValue(int(values.get("ps_alarm_volume") or "100"))
         # Blocked so re-reading the saved value here (e.g. after an F11
         # toggle elsewhere) does not re-emit fullscreen_toggled and loop
         # back into MainWindow.apply_window_mode() a second time.
@@ -123,6 +155,49 @@ class GeneralSettingsForm(QWidget):
     def _on_fullscreen_toggled(self, checked: bool) -> None:
         settings_repo.set_value(self._conn, "window_fullscreen", "1" if checked else "0")
         self.fullscreen_toggled.emit(checked)
+
+    def _reload_sound_options(self) -> None:
+        self._ps_alarm_sound_combo.blockSignals(True)
+        self._ps_alarm_sound_combo.clear()
+        for option in ps_alarm_catalog.list_all_sounds():
+            self._ps_alarm_sound_combo.addItem(option.display_name, option.key)
+        self._ps_alarm_sound_combo.addItem(ar.SETTINGS_PS_ALARM_SOUND_BROWSE_OPTION, _BROWSE_SENTINEL)
+        self._ps_alarm_sound_combo.blockSignals(False)
+        self._set_sound_combo_selection(self._selected_sound_key)
+
+    def _set_sound_combo_selection(self, key) -> None:
+        index = self._ps_alarm_sound_combo.findData(key)
+        if index < 0:
+            index = 0
+        self._ps_alarm_sound_combo.blockSignals(True)
+        self._ps_alarm_sound_combo.setCurrentIndex(index)
+        self._ps_alarm_sound_combo.blockSignals(False)
+
+    def _on_sound_combo_changed(self, index: int) -> None:
+        if self._ps_alarm_sound_combo.itemData(index) != _BROWSE_SENTINEL:
+            self._selected_sound_key = self._ps_alarm_sound_combo.itemData(index)
+            return
+        file_path, _filter = QFileDialog.getOpenFileName(
+            self, ar.SETTINGS_PS_ALARM_SOUND_BROWSE_DIALOG_TITLE, "", ps_alarm_catalog.FILE_DIALOG_FILTER
+        )
+        if not file_path:
+            self._set_sound_combo_selection(self._selected_sound_key)
+            return
+        try:
+            option = ps_alarm_catalog.import_custom_sound(file_path)
+        except OSError:
+            self._error_label.setText(ar.SETTINGS_PS_ALARM_SOUND_IMPORT_ERROR)
+            self._set_sound_combo_selection(self._selected_sound_key)
+            return
+        self._selected_sound_key = option.key
+        self._reload_sound_options()
+
+    def _on_test_sound(self) -> None:
+        sound_path = ps_alarm_catalog.resolve_sound_path(self._selected_sound_key) or ps_alarm_catalog.default_bundled_path()
+        ps_alarm_sound.play_alarm(sound_path, self._ps_alarm_volume_input.value())
+
+    def _on_stop_sound(self) -> None:
+        ps_alarm_sound.stop()
 
     def _on_save(self) -> None:
         close_time_text = self._close_time_input.text().strip()
@@ -139,6 +214,8 @@ class GeneralSettingsForm(QWidget):
         settings_repo.set_value(self._conn, "ps_alarm_sound_enabled", "1" if self._ps_alarm_sound_checkbox.isChecked() else "0")
         settings_repo.set_value(self._conn, "ps_prewarn_minutes", str(self._ps_prewarn_minutes_input.value()))
         settings_repo.set_value(self._conn, "ps_alarm_repeat_seconds", str(self._ps_alarm_repeat_seconds_input.value()))
+        settings_repo.set_value(self._conn, "ps_alarm_sound", self._selected_sound_key or "")
+        settings_repo.set_value(self._conn, "ps_alarm_volume", str(self._ps_alarm_volume_input.value()))
         after = settings_repo.get_all(self._conn)
 
         changed = {key: {"before": before[key], "after": after[key]} for key, _label in _AUDITED_KEYS if before.get(key) != after.get(key)}

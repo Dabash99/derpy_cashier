@@ -13,7 +13,7 @@ from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from derby.core.i18n import ar
 from derby.core.theme.styled import enable_styled_background
-from derby.features.playstation import ps_service
+from derby.features.playstation import ps_alarm_sound, ps_service
 from derby.features.playstation.ps_prepaid_dialog import PsPrepaidDialog
 from derby.features.pos.exceptions import DeviceRateNotSetError, InvalidTransitionError, SessionRunningError
 
@@ -78,22 +78,26 @@ class PrepaidAlarmBanner(QWidget):
         return row
 
     def _on_ack(self, device_id: int) -> None:
+        ps_alarm_sound.stop()
         try:
             ps_service.acknowledge_prepaid_alarm(self._conn, device_id, self._user)
         except InvalidTransitionError:
             pass
 
     def _on_stop(self, device_id: int) -> None:
+        ps_alarm_sound.stop()
         try:
             ps_service.stop_prepaid_session(self._conn, device_id, self._user)
         except InvalidTransitionError:
             pass
 
     def _on_extend(self, device_id: int) -> None:
+        ps_alarm_sound.stop()
         dialog = PsPrepaidDialog(self._conn, device_id, self._user, is_extend=True, parent=self)
         dialog.exec_()
 
     def _on_convert(self, device_id: int) -> None:
+        ps_alarm_sound.stop()
         try:
             ps_service.convert_prepaid_to_hourly(self._conn, device_id, self._user)
         except (DeviceRateNotSetError, SessionRunningError, InvalidTransitionError):

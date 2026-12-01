@@ -39,7 +39,7 @@ from derby.features.closing.restore_service import MARKER_FILE_NAME
 from derby.features.expenses import expenses_service
 from derby.features.expenses.recurring_due_dialog import RecurringDueDialog
 from derby.features.playstation import pricing as ps_pricing
-from derby.features.playstation import ps_alarm_sound
+from derby.features.playstation import ps_alarm_catalog, ps_alarm_sound
 from derby.features.playstation.ps_service import (
     list_running_prepaid_states,
     mark_prepaid_prewarned,
@@ -93,6 +93,7 @@ class AppController:
         self._scheduler_timer.timeout.connect(self._on_scheduler_tick)
         self._scheduler_timer.start(SCHEDULER_INTERVAL_MS)
         app.aboutToQuit.connect(self._on_about_to_quit)
+        app.aboutToQuit.connect(ps_alarm_sound.stop)
 
         self._run_closing(trigger="catchup")
 
@@ -220,6 +221,9 @@ class AppController:
         self._prepaid_sound_enabled = values.get("ps_alarm_sound_enabled", "1") == "1"
         self._prepaid_prewarn_minutes = int(values.get("ps_prewarn_minutes") or "5")
         self._prepaid_repeat_seconds = max(1, int(values.get("ps_alarm_repeat_seconds") or "10"))
+        self._prepaid_alarm_volume = int(values.get("ps_alarm_volume") or "100")
+        sound_key = values.get("ps_alarm_sound") or ps_alarm_catalog.default_sound_key()
+        self._prepaid_alarm_sound_path = ps_alarm_catalog.resolve_sound_path(sound_key)
         if self._prepaid_cache and not self._prepaid_timer.isActive():
             self._prepaid_timer.start()
         elif not self._prepaid_cache and self._prepaid_timer.isActive():
@@ -248,7 +252,7 @@ class AppController:
                         ps_alarm_sound.play_prewarn()
                     mark_prepaid_prewarned(self._conn, timer_id, now)
             elif not entry["is_acknowledged"] and sound_enabled and overtime_seconds % repeat_seconds == 0:
-                ps_alarm_sound.play_alarm()
+                ps_alarm_sound.play_alarm(self._prepaid_alarm_sound_path, self._prepaid_alarm_volume)
 
         self._update_prepaid_banner()
 

@@ -53,6 +53,15 @@ DEFAULTS: Dict[str, str] = {
     "ps_prewarn_minutes": "5",
     "ps_alarm_repeat_seconds": "10",
     "ps_prepaid_last_mode": "single",
+    # Chosen alarm sound file key (see ps_alarm_catalog.py) and its
+    # playback volume (0-100, MCI's own scale, applied on top of
+    # whatever the Windows system volume is already set to). Empty
+    # string here means "use the first/best bundled file" -- resolved
+    # at the point of use (ps_alarm_catalog.default_sound_key()), not
+    # baked in here, since it depends on what assets/alarm happens to
+    # contain, not on anything settings_repo itself should know about.
+    "ps_alarm_sound": "",
+    "ps_alarm_volume": "100",
 }
 
 

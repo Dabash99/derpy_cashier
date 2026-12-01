@@ -1286,6 +1286,19 @@ def _migration_0020_menu_archiving(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_addons_is_archived ON addons (is_archived)")
 
 
+def _migration_0021_ps_alarm_sound_volume(conn: sqlite3.Connection) -> None:
+    """Owner-chosen PlayStation prepaid alarm sound file and its MCI
+    playback volume (see ps_alarm_catalog.py/ps_alarm_sound.py). Empty
+    string for ps_alarm_sound means "use the first/best bundled file" --
+    resolved at the point of use, not here, since the actual default
+    file depends on what assets/alarm contains."""
+    for key, value in (
+        ("ps_alarm_sound", ""),
+        ("ps_alarm_volume", "100"),
+    ):
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (key, value))
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0001_initial,
     _migration_0002_menu,
@@ -1307,6 +1320,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0018_ps_matches,
     _migration_0019_ps_prepaid,
     _migration_0020_menu_archiving,
+    _migration_0021_ps_alarm_sound_volume,
 ]
 
 
