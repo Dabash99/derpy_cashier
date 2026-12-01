@@ -10,6 +10,11 @@ build/
 dist/
 release/
 .vscode/
+.agents/
+.claude/
+Claude outputs/
+build_log.txt
+snapshots/
 *.db
 *.db-journal
 *.db-wal
