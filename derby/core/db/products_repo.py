@@ -1,9 +1,11 @@
 """Data access for the products table.
 
-Never hard-deleted (see categories_repo for why) -- "is_active" is the
-only removal available. Price changes and audit logging are a feature
-layer concern (derby/features/menu), not this file's: this module only
-ever does the SQL.
+"is_active" only ever hides a product from the cashier while keeping it
+fully editable. Real removal (archive-or-hard-delete, decided by whether
+the product has order/recipe history) is a feature layer concern --
+derby/features/menu/menu_service.py -- which calls archive_product/
+delete_product below; this module only ever does the SQL. Price changes
+and audit logging are also that layer's job, not this file's.
 """
 from __future__ import annotations
 
@@ -61,25 +63,34 @@ def get_product(conn: sqlite3.Connection, product_id: int) -> Optional[sqlite3.R
 
 
 def find_product_by_name(
-    conn: sqlite3.Connection, category_id: int, name_ar: str
+    conn: sqlite3.Connection, category_id: int, name_ar: str, include_archived: bool = False
 ) -> Optional[sqlite3.Row]:
-    return conn.execute(
-        "SELECT * FROM products WHERE category_id = ? AND name_ar = ?", (category_id, name_ar)
-    ).fetchone()
+    """Used by the CSV importer to match an existing product. Archived
+    rows are ignored by default (CLAUDE.md: "CSV import must ignore
+    archived rows when matching existing items") -- an archived row's
+    name_ar is also mangled at archive time, so it would not match a
+    plain CSV name anyway, but this is explicit rather than incidental."""
+    query = "SELECT * FROM products WHERE category_id = ? AND name_ar = ?"
+    if not include_archived:
+        query += " AND is_archived = 0"
+    return conn.execute(query, (category_id, name_ar)).fetchone()
 
 
 def is_name_duplicate(
     conn: sqlite3.Connection, category_id: int, name_ar: str, exclude_id: Optional[int] = None
 ) -> bool:
     row = conn.execute(
-        "SELECT id FROM products WHERE category_id = ? AND name_ar = ? AND id != ?",
+        "SELECT id FROM products WHERE category_id = ? AND name_ar = ? AND id != ? AND is_archived = 0",
         (category_id, name_ar, exclude_id if exclude_id is not None else -1),
     ).fetchone()
     return row is not None
 
 
 def list_products(
-    conn: sqlite3.Connection, category_id: Optional[int] = None, active_only: bool = False
+    conn: sqlite3.Connection,
+    category_id: Optional[int] = None,
+    active_only: bool = False,
+    include_archived: bool = False,
 ) -> List[sqlite3.Row]:
     clauses = []
     params: list = []
@@ -88,7 +99,23 @@ def list_products(
         params.append(category_id)
     if active_only:
         clauses.append("is_active = 1")
+    if not include_archived:
+        clauses.append("is_archived = 0")
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return conn.execute(
+        "SELECT * FROM products" + where + " ORDER BY sort_order, id", tuple(params)
+    ).fetchall()
+
+
+def list_archived_products(conn: sqlite3.Connection, category_id: Optional[int] = None) -> List[sqlite3.Row]:
+    """المحذوفة filter on the Menu screen -- archived products only,
+    regardless of is_active (a separate, unrelated flag)."""
+    clauses = ["is_archived = 1"]
+    params: list = []
+    if category_id is not None:
+        clauses.append("category_id = ?")
+        params.append(category_id)
+    where = " WHERE " + " AND ".join(clauses)
     return conn.execute(
         "SELECT * FROM products" + where + " ORDER BY sort_order, id", tuple(params)
     ).fetchall()
@@ -163,3 +190,63 @@ def set_active(conn: sqlite3.Connection, product_id: int, is_active: bool) -> No
         (1 if is_active else 0, to_utc_iso(utc_now()), product_id),
     )
     conn.commit()
+
+
+def move_to_category(conn: sqlite3.Connection, product_id: int, category_id: int, commit: bool = True) -> None:
+    """Used only by menu_service.delete_category's "move products to
+    another category" choice."""
+    conn.execute(
+        "UPDATE products SET category_id = ?, updated_at_utc = ? WHERE id = ?",
+        (category_id, to_utc_iso(utc_now()), product_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def archive_product(conn: sqlite3.Connection, product_id: int, commit: bool = True) -> None:
+    """Hides the product everywhere (cashier, products table, CSV export,
+    every picker) while keeping its row -- and everything that already
+    points to it (order_items, recipe_lines) -- intact. The visible name
+    is mangled so a brand new product can reuse it right away; the
+    original is stashed in archived_name_ar for restore_product."""
+    product = get_product(conn, product_id)
+    if product is None:
+        return
+    mangled_name = "{0} (محذوف #{1})".format(product["name_ar"], product_id)
+    conn.execute(
+        """
+        UPDATE products
+        SET is_archived = 1, archived_at_utc = ?, archived_name_ar = ?, name_ar = ?, is_active = 0,
+            updated_at_utc = ?
+        WHERE id = ?
+        """,
+        (to_utc_iso(utc_now()), product["name_ar"], mangled_name, to_utc_iso(utc_now()), product_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def restore_product(conn: sqlite3.Connection, product_id: int, name_ar: str, commit: bool = True) -> None:
+    """Reverses archive_product. `name_ar` is the original name (or a new
+    one the owner picked, if the original is now taken) -- the caller
+    (menu_service.restore_product) resolves which."""
+    conn.execute(
+        """
+        UPDATE products
+        SET is_archived = 0, archived_at_utc = NULL, archived_name_ar = NULL, name_ar = ?, is_active = 1,
+            updated_at_utc = ?
+        WHERE id = ?
+        """,
+        (name_ar, to_utc_iso(utc_now()), product_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def delete_product(conn: sqlite3.Connection, product_id: int, commit: bool = True) -> None:
+    """Hard delete -- only ever called by menu_service after confirming
+    the product has no order/recipe history and its image file/add-on
+    group links/recipe lines have already been cleaned up."""
+    conn.execute("DELETE FROM products WHERE id = ?", (product_id,))
+    if commit:
+        conn.commit()

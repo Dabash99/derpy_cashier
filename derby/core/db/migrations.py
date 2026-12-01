@@ -1237,6 +1237,55 @@ def _migration_0019_ps_prepaid(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (key, value))
 
 
+def _migration_0020_menu_archiving(conn: sqlite3.Connection) -> None:
+    """Owner-only delete/archive for products, categories, add-on groups,
+    and add-ons (see CLAUDE.md task "Menu delete/archive").
+
+    An item that has NEVER appeared in any order line, add-on selection,
+    or recipe is hard-deleted outright. One that has is archived instead:
+    hidden from the cashier, the products table, CSV export, and every
+    picker, but its row (and the FK chain order_items/order_item_addons/
+    recipe_lines/addons.group_id/products.category_id point through)
+    stays intact, so historical invoices and every report keep resolving
+    real product/category names via their existing snapshots/joins.
+
+    Archiving also renames the row (name_ar for products, name for
+    categories/groups/addons) to "<name> (محذوف #id)" and stashes the
+    original in a new archived_name(_ar) column. This is what lets the
+    owner create a brand new row with the same name right away, without
+    touching products' existing UNIQUE(category_id, name_ar) constraint
+    (categories/groups/addons only have an app-level duplicate check, no
+    DB constraint, but the same rename keeps all four consistent) --
+    restore puts the original name back, or asks for a new one if that
+    exact name is now taken by something else.
+
+    A container (category/add-on group) that still has archived children
+    pointing at it via FK cannot itself be hard-deleted without breaking
+    that FK, so it is archived too in that case -- see
+    menu_service.delete_category/delete_addon_group.
+    """
+    conn.execute("ALTER TABLE products ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE products ADD COLUMN archived_at_utc TEXT")
+    conn.execute("ALTER TABLE products ADD COLUMN archived_name_ar TEXT")
+
+    conn.execute("ALTER TABLE categories ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE categories ADD COLUMN archived_at_utc TEXT")
+    conn.execute("ALTER TABLE categories ADD COLUMN archived_name TEXT")
+
+    conn.execute("ALTER TABLE addon_groups ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE addon_groups ADD COLUMN archived_at_utc TEXT")
+    conn.execute("ALTER TABLE addon_groups ADD COLUMN archived_name TEXT")
+
+    conn.execute("ALTER TABLE addons ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE addons ADD COLUMN archived_at_utc TEXT")
+    conn.execute("ALTER TABLE addons ADD COLUMN archived_name TEXT")
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_products_is_archived ON products (is_archived)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_categories_is_archived ON categories (is_archived)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_addon_groups_is_archived ON addon_groups (is_archived)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_addons_is_archived ON addons (is_archived)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0001_initial,
     _migration_0002_menu,
@@ -1257,6 +1306,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0017_window_fullscreen,
     _migration_0018_ps_matches,
     _migration_0019_ps_prepaid,
+    _migration_0020_menu_archiving,
 ]
 
 

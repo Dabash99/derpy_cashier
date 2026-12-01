@@ -497,3 +497,72 @@ def test_migration_19_fresh_db_has_prepaid_table_and_settings(tmp_path):
     assert settings_repo.get(conn, "ps_prewarn_minutes") == "5"
     assert settings_repo.get(conn, "ps_alarm_repeat_seconds") == "10"
     conn.close()
+
+
+def test_migration_20_preserves_products_categories_addons_from_19(tmp_path):
+    """A cafe already on the previous schema must keep its categories,
+    products, add-on groups, and add-ons exactly as they were (all
+    is_archived = 0, archived_at_utc/archived_name(_ar) = NULL) when it
+    upgrades to the delete/archive migration."""
+    from derby.core.db import addons_repo, categories_repo, products_repo
+
+    db_path = tmp_path / "upgrade_menu_archiving.db"
+    conn = connect(db_path)
+    conn.execute("BEGIN")
+    for migration in MIGRATIONS[:19]:
+        migration(conn)
+    conn.execute("PRAGMA user_version = 19")
+    conn.commit()
+
+    category_id = categories_repo.create_category(conn, "مشروبات")
+    product_id = products_repo.create_product(conn, category_id, "قهوة", "Coffee", 2500)
+    group_id = addons_repo.create_group(conn, "الحجم")
+    addon_id = addons_repo.create_addon(conn, group_id, "كبير", 500)
+
+    run_pending_migrations(conn)  # applies migration 20 on top
+
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+
+    category = categories_repo.get_category(conn, category_id)
+    assert category["name"] == "مشروبات"
+    assert category["is_archived"] == 0
+    assert category["archived_at_utc"] is None
+    assert category["archived_name"] is None
+
+    product = products_repo.get_product(conn, product_id)
+    assert product["name_ar"] == "قهوة"
+    assert product["is_archived"] == 0
+    assert product["archived_at_utc"] is None
+    assert product["archived_name_ar"] is None
+
+    group = addons_repo.get_group(conn, group_id)
+    assert group["name"] == "الحجم"
+    assert group["is_archived"] == 0
+
+    addon = addons_repo.get_addon(conn, addon_id)
+    assert addon["name"] == "كبير"
+    assert addon["is_archived"] == 0
+
+    # The repo layer's default queries (which now filter is_archived = 0)
+    # must still work against the upgraded schema.
+    assert product_id in [p["id"] for p in products_repo.list_products(conn)]
+    assert category_id in [c["id"] for c in categories_repo.list_categories(conn)]
+    conn.close()
+
+
+def test_migration_20_fresh_db_has_archive_columns(tmp_path):
+    from derby.core.db import addons_repo, categories_repo, products_repo
+
+    conn = connect(tmp_path / "fresh_menu_archiving.db")
+    run_pending_migrations(conn)
+
+    category_id = categories_repo.create_category(conn, "مشروبات")
+    product_id = products_repo.create_product(conn, category_id, "قهوة", "", 2500)
+    group_id = addons_repo.create_group(conn, "الحجم")
+    addon_id = addons_repo.create_addon(conn, group_id, "كبير", 500)
+
+    assert categories_repo.get_category(conn, category_id)["is_archived"] == 0
+    assert products_repo.get_product(conn, product_id)["is_archived"] == 0
+    assert addons_repo.get_group(conn, group_id)["is_archived"] == 0
+    assert addons_repo.get_addon(conn, addon_id)["is_archived"] == 0
+    conn.close()

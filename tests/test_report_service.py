@@ -279,3 +279,29 @@ def test_empty_period_does_not_crash(db_conn):
     assert report.average_per_day_piasters == 0
     assert report.top_items_by_qty == []
     assert len(report.per_day) == 31
+
+
+def test_report_stays_correct_after_the_product_is_archived(db_conn):
+    """A product's sales snapshot (order_items.name_snapshot) and its
+    category join both keep working once menu_service archives the
+    product -- archiving only renames/hides the row, it never removes
+    it or detaches it from its category (see CLAUDE.md)."""
+    from derby.features.menu import menu_service
+
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    owner = users_repo.get_user(db_conn, owner_id)
+    drinks = categories_repo.create_category(db_conn, "مشروبات")
+    coffee = products_repo.create_product(db_conn, drinks, "قهوة", "", 2500)
+    _paid_order(db_conn, "2026-02-01", "cash", [("قهوة", coffee, 2, 2500)], user_id=owner_id)
+
+    result = menu_service.delete_product(db_conn, coffee, owner)
+    assert result == menu_service.ARCHIVED
+
+    report = report_service.build_report(db_conn, date(2026, 2, 1), date(2026, 2, 1), today=date(2026, 2, 1))
+
+    assert report.invoice_count == 1
+    assert report.net_sales_piasters == 5000
+    by_qty = {item.name: item.qty for item in report.top_items_by_qty}
+    assert by_qty == {"قهوة": 2}  # the order's own name_snapshot, unaffected by the archive-time rename
+    categories = {c.category: c.total_piasters for c in report.sales_by_category}
+    assert categories == {"مشروبات": 5000}  # category name still resolves via the still-intact FK

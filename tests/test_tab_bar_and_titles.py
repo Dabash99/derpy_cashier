@@ -30,7 +30,7 @@ def _owner(db_conn):
 def _build_screens(conn, owner, db_path):
     return {
         "expenses": ExpensesScreen(conn, owner),
-        "menu": MenuScreen(conn, owner["id"]),
+        "menu": MenuScreen(conn, owner),
         "playstation": PlaystationScreen(conn, owner),
         "reports": ReportsScreen(conn, owner),
         "settings": SettingsScreen(conn, owner, db_path),

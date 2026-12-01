@@ -134,7 +134,7 @@ class MainWindow(QMainWindow):
                 widget = SettingsScreen(self._conn, self._user, self._db_path)
                 widget._backup_closing_panel.closed_today.connect(self._on_closing_changed)
             elif key == "menu":
-                widget = MenuScreen(self._conn, self._user["id"])
+                widget = MenuScreen(self._conn, self._user)
             elif key == "pos":
                 widget = PosScreen(self._conn, self._user)
             elif key == "tables":

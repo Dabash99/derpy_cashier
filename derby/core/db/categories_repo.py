@@ -1,9 +1,10 @@
 """Data access for the categories table.
 
-Categories (and products, see products_repo) are never hard-deleted --
-later orders will reference them by id, so "deactivate" is the only
-removal available. Deactivating a category just hides its products from
-selection; the rows stay intact.
+"is_active" only hides a category from selection while keeping it (and
+its products) fully editable. Real removal (archive-or-hard-delete,
+decided by whether it still has products -- archived or not -- pointing
+at it) is a feature layer concern, derby/features/menu/menu_service.py,
+which calls archive_category/delete_category below.
 """
 from __future__ import annotations
 
@@ -33,21 +34,40 @@ def get_category(conn: sqlite3.Connection, category_id: int) -> Optional[sqlite3
     return conn.execute("SELECT * FROM categories WHERE id = ?", (category_id,)).fetchone()
 
 
-def get_category_by_name(conn: sqlite3.Connection, name: str) -> Optional[sqlite3.Row]:
-    return conn.execute("SELECT * FROM categories WHERE name = ?", (name,)).fetchone()
+def get_category_by_name(
+    conn: sqlite3.Connection, name: str, include_archived: bool = False
+) -> Optional[sqlite3.Row]:
+    """Used by the CSV importer to match/create a category. Archived rows
+    are ignored by default -- CLAUDE.md: "CSV import must ignore archived
+    rows when matching existing items"."""
+    query = "SELECT * FROM categories WHERE name = ?"
+    if not include_archived:
+        query += " AND is_archived = 0"
+    return conn.execute(query, (name,)).fetchone()
 
 
-def list_categories(conn: sqlite3.Connection, active_only: bool = False) -> List[sqlite3.Row]:
+def list_categories(
+    conn: sqlite3.Connection, active_only: bool = False, include_archived: bool = False
+) -> List[sqlite3.Row]:
+    clauses = []
     if active_only:
-        return conn.execute(
-            "SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order, id"
-        ).fetchall()
-    return conn.execute("SELECT * FROM categories ORDER BY sort_order, id").fetchall()
+        clauses.append("is_active = 1")
+    if not include_archived:
+        clauses.append("is_archived = 0")
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return conn.execute("SELECT * FROM categories" + where + " ORDER BY sort_order, id").fetchall()
+
+
+def list_archived_categories(conn: sqlite3.Connection) -> List[sqlite3.Row]:
+    """المحذوفة filter on the Menu screen."""
+    return conn.execute(
+        "SELECT * FROM categories WHERE is_archived = 1 ORDER BY sort_order, id"
+    ).fetchall()
 
 
 def is_name_duplicate(conn: sqlite3.Connection, name: str, exclude_id: Optional[int] = None) -> bool:
     row = conn.execute(
-        "SELECT id FROM categories WHERE name = ? AND id != ?",
+        "SELECT id FROM categories WHERE name = ? AND id != ? AND is_archived = 0",
         (name, exclude_id if exclude_id is not None else -1),
     ).fetchone()
     return row is not None
@@ -63,6 +83,42 @@ def set_active(conn: sqlite3.Connection, category_id: int, is_active: bool) -> N
         "UPDATE categories SET is_active = ? WHERE id = ?", (1 if is_active else 0, category_id)
     )
     conn.commit()
+
+
+def archive_category(conn: sqlite3.Connection, category_id: int, commit: bool = True) -> None:
+    """Hides the category everywhere while keeping its row (and any
+    archived products that still point at it via category_id) intact.
+    The visible name is mangled so a new category can reuse it right
+    away; the original is stashed in archived_name for restore."""
+    category = get_category(conn, category_id)
+    if category is None:
+        return
+    mangled_name = "{0} (محذوف #{1})".format(category["name"], category_id)
+    conn.execute(
+        "UPDATE categories SET is_archived = 1, archived_at_utc = ?, archived_name = ?, name = ?, is_active = 0 "
+        "WHERE id = ?",
+        (to_utc_iso(utc_now()), category["name"], mangled_name, category_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def restore_category(conn: sqlite3.Connection, category_id: int, name: str, commit: bool = True) -> None:
+    conn.execute(
+        "UPDATE categories SET is_archived = 0, archived_at_utc = NULL, archived_name = NULL, name = ?, "
+        "is_active = 1 WHERE id = ?",
+        (name, category_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def delete_category(conn: sqlite3.Connection, category_id: int, commit: bool = True) -> None:
+    """Hard delete -- only ever called by menu_service after confirming
+    no product (archived or not) still references this category."""
+    conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+    if commit:
+        conn.commit()
 
 
 def move_category(conn: sqlite3.Connection, category_id: int, direction: int) -> None:

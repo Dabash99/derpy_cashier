@@ -117,3 +117,37 @@ def test_product_grid_click_emits_product_id(qapp, db_conn):
     grid.product_clicked.connect(received.append)
     grid._cards[0].clicked.emit()
     assert received == [product_id]
+
+
+def test_product_grid_never_shows_an_archived_product_or_category(qapp, db_conn):
+    """The cashier must never see an archived item (CLAUDE.md: "hidden
+    from the cashier, the products table, CSV export, and every
+    picker") -- even one with real order history, archived here via
+    menu_service exactly as the Menu screen's "حذف" button would."""
+    from derby.core.db import orders_repo, users_repo
+    from derby.features.menu import menu_service
+    from derby.features.pos.product_grid import ProductGrid
+
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    owner = users_repo.get_user(db_conn, owner_id)
+    category_id = categories_repo.create_category(db_conn, "مشروبات")
+    kept_id = products_repo.create_product(db_conn, category_id, "شاي", "", 1500)
+    archived_product_id = products_repo.create_product(db_conn, category_id, "قهوة", "", 2500)
+    order_id = orders_repo.create_order(db_conn, None, owner_id)
+    orders_repo.create_order_item(db_conn, order_id, "product", archived_product_id, "قهوة", 2500, 1, 2500)
+    menu_service.delete_product(db_conn, archived_product_id, owner)
+    assert products_repo.get_product(db_conn, archived_product_id)["is_archived"] == 1
+
+    other_category_id = categories_repo.create_category(db_conn, "فارغ")
+    other_product_id = products_repo.create_product(db_conn, other_category_id, "عصير", "", 1000)
+    order_id_2 = orders_repo.create_order(db_conn, None, owner_id)
+    orders_repo.create_order_item(db_conn, order_id_2, "product", other_product_id, "عصير", 1000, 1, 1000)
+    menu_service.delete_category(db_conn, other_category_id, owner, strategy=menu_service.STRATEGY_DELETE_WITH_PRODUCTS)
+    assert categories_repo.get_category(db_conn, other_category_id)["is_archived"] == 1
+
+    grid = ProductGrid(db_conn)
+    assert kept_id is not None
+    shown_names = {card._name_label.text() for card in grid._cards}
+    assert shown_names == {"شاي"}
+    chip_labels = {button.text() for button in grid._chip_buttons.values()}
+    assert "فارغ" not in chip_labels

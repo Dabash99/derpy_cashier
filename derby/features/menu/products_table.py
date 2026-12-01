@@ -32,11 +32,15 @@ class ProductsTable(QWidget):
     edit_requested = Signal(int)
     toggle_active_requested = Signal(int)
     confirm_price_requested = Signal(int)
+    delete_requested = Signal(int)
+    restore_requested = Signal(int)
+    permanent_delete_requested = Signal(int)
 
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         self._products = []
         self._loaded_rows = set()
+        self._archived_mode = False
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -75,13 +79,45 @@ class ProductsTable(QWidget):
         self._toggle_active_button.clicked.connect(self._on_toggle_active_clicked)
         actions_row.addWidget(self._toggle_active_button)
 
-        confirm_price_button = QPushButton(ar.MENU_PRODUCT_CONFIRM_PRICE_BUTTON)
-        confirm_price_button.clicked.connect(self._on_confirm_price_clicked)
-        actions_row.addWidget(confirm_price_button)
+        self._confirm_price_button = QPushButton(ar.MENU_PRODUCT_CONFIRM_PRICE_BUTTON)
+        self._confirm_price_button.clicked.connect(self._on_confirm_price_clicked)
+        actions_row.addWidget(self._confirm_price_button)
+
+        self._delete_button = QPushButton(ar.MENU_DELETE_BUTTON)
+        self._delete_button.setProperty("danger", "true")
+        self._delete_button.clicked.connect(self._on_delete_clicked)
+        actions_row.addWidget(self._delete_button)
+
+        self._restore_button = QPushButton(ar.MENU_RESTORE_BUTTON)
+        self._restore_button.clicked.connect(self._on_restore_clicked)
+        actions_row.addWidget(self._restore_button)
+
+        self._permanent_delete_button = QPushButton(ar.MENU_PERMANENT_DELETE_BUTTON)
+        self._permanent_delete_button.setProperty("danger", "true")
+        self._permanent_delete_button.clicked.connect(self._on_permanent_delete_clicked)
+        actions_row.addWidget(self._permanent_delete_button)
 
         layout.addLayout(actions_row)
-        self._actions = [self._toggle_active_button]
+        self._editing_actions = [edit_button, self._toggle_active_button, self._confirm_price_button, self._delete_button]
+        self._archived_actions = [self._restore_button, self._permanent_delete_button]
+        self._actions = self._editing_actions + self._archived_actions
+        self._apply_archived_mode()
         self._refresh_actions_state()
+
+    def set_archived_mode(self, archived_mode: bool) -> None:
+        """Switches the action row between the normal editor set (edit/
+        activate/confirm price/delete) and the المحذوفة set (restore/
+        permanent delete only) -- called by menu_screen when the
+        "المحذوفة" filter is toggled."""
+        self._archived_mode = archived_mode
+        self._apply_archived_mode()
+        self._refresh_actions_state()
+
+    def _apply_archived_mode(self) -> None:
+        for widget in self._editing_actions:
+            widget.setVisible(not self._archived_mode)
+        for widget in self._archived_actions:
+            widget.setVisible(self._archived_mode)
 
     def set_products(self, products) -> None:
         self._products = list(products)
@@ -133,12 +169,13 @@ class ProductsTable(QWidget):
         if product_id is not None:
             row = self._table.currentRow()
             product = self._products[row]
-            self._toggle_active_button.setText(
-                ar.MENU_PRODUCT_REACTIVATE_BUTTON if not product["is_active"] else ar.MENU_PRODUCT_DEACTIVATE_BUTTON
-            )
+            if not self._archived_mode:
+                self._toggle_active_button.setText(
+                    ar.MENU_PRODUCT_REACTIVATE_BUTTON if not product["is_active"] else ar.MENU_PRODUCT_DEACTIVATE_BUTTON
+                )
 
     def _on_double_clicked(self, row: int, _column: int) -> None:
-        if 0 <= row < len(self._products):
+        if not self._archived_mode and 0 <= row < len(self._products):
             self.edit_requested.emit(self._products[row]["id"])
 
     def _on_edit_clicked(self) -> None:
@@ -155,3 +192,18 @@ class ProductsTable(QWidget):
         product_id = self.selected_product_id()
         if product_id is not None:
             self.confirm_price_requested.emit(product_id)
+
+    def _on_delete_clicked(self) -> None:
+        product_id = self.selected_product_id()
+        if product_id is not None:
+            self.delete_requested.emit(product_id)
+
+    def _on_restore_clicked(self) -> None:
+        product_id = self.selected_product_id()
+        if product_id is not None:
+            self.restore_requested.emit(product_id)
+
+    def _on_permanent_delete_clicked(self) -> None:
+        product_id = self.selected_product_id()
+        if product_id is not None:
+            self.permanent_delete_requested.emit(product_id)

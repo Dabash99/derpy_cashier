@@ -229,6 +229,42 @@ MENU_CSV_ERROR_NO_FILE = "من فضلك اختر ملف CSV"
 MENU_CSV_ERROR_CANNOT_READ = "تعذرت قراءة الملف"
 MENU_CSV_EXPORT_SUCCESS = "تم تصدير المنيو إلى: {path}"
 
+# --- Menu delete/archive (owner only) ----------------------------------------
+MENU_DELETE_BUTTON = "حذف"
+MENU_RESTORE_BUTTON = "استعادة"
+MENU_PERMANENT_DELETE_BUTTON = "حذف نهائي"
+MENU_SHOW_ARCHIVED_CHECKBOX = "المحذوفة"
+
+MENU_DELETE_CONFIRM_TITLE = "تأكيد الحذف"
+MENU_DELETE_ARCHIVE_MESSAGE = (
+    "سيتم أرشفة \"{name}\": سيختفي من شاشة الكاشير والمنيو، وتبقى فواتيره وتقاريره القديمة صحيحة كما هي. "
+    "يمكن استعادته لاحقًا من فلتر \"المحذوفة\". متابعة؟"
+)
+MENU_DELETE_PERMANENT_MESSAGE = (
+    "سيتم حذف \"{name}\" نهائيًا ولا يمكن التراجع عن هذا -- لم يُستخدم من قبل في أي فاتورة أو وصفة. متابعة؟"
+)
+MENU_DELETE_DONE_ARCHIVED_MESSAGE = "تمت الأرشفة."
+MENU_DELETE_DONE_PERMANENT_MESSAGE = "تم الحذف النهائي."
+
+MENU_RESTORE_CONFIRM_TITLE = "استعادة"
+MENU_RESTORE_DONE_MESSAGE = "تمت الاستعادة."
+MENU_RESTORE_NAME_CONFLICT_MESSAGE = "الاسم \"{name}\" مستخدم الآن لعنصر آخر. اكتب اسمًا جديدًا للاستعادة:"
+MENU_RESTORE_NAME_PROMPT_LABEL = "الاسم الجديد"
+
+MENU_PERMANENT_DELETE_CONFIRM_TITLE = "حذف نهائي"
+MENU_PERMANENT_DELETE_CONFIRM_MESSAGE = "سيتم حذف \"{name}\" نهائيًا ولا يمكن التراجع عن هذا. متابعة؟"
+MENU_PERMANENT_DELETE_BLOCKED_MESSAGE = "تعذّر الحذف النهائي: لا يزال لهذا العنصر سجل سابق (مبيعات أو وصفة)."
+
+MENU_CATEGORY_HAS_PRODUCTS_TITLE = "القسم يحتوي على منتجات"
+MENU_CATEGORY_HAS_PRODUCTS_MESSAGE = "قسم \"{name}\" يحتوي على {count} منتج. اختر ماذا تفعل بها قبل الحذف:"
+MENU_CATEGORY_OPTION_MOVE = "نقل المنتجات إلى قسم آخر"
+MENU_CATEGORY_OPTION_DELETE_WITH_PRODUCTS = "حذف القسم ومنتجاته"
+MENU_CATEGORY_MOVE_TARGET_LABEL = "نقل إلى قسم:"
+MENU_CATEGORY_NO_OTHER_CATEGORY_MESSAGE = (
+    "لا يوجد قسم آخر لنقل المنتجات إليه. أنشئ قسمًا جديدًا أولاً، أو اختر حذف القسم ومنتجاته."
+)
+MENU_CATEGORY_MOVE_NAME_CONFLICT_MESSAGE = "تعذّر النقل: المنتج \"{name}\" له اسم مكرر في القسم الهدف."
+
 # --- Cashier (POS) screen ----------------------------------------------------
 POS_TITLE = "الكاشير"
 POS_SEARCH_PLACEHOLDER = "بحث بالاسم..."

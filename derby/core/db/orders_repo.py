@@ -415,6 +415,25 @@ def list_item_addons(conn: sqlite3.Connection, order_item_id: int) -> List[sqlit
     ).fetchall()
 
 
+def product_has_order_history(conn: sqlite3.Connection, product_id: int) -> bool:
+    """Whether this product id was ever sold (any order_items row, paid or
+    not -- even a cancelled/void order still means the product id was once
+    placed into a real order and must not be reused by a hard delete).
+    Used by derby/features/menu/menu_service.py to decide archive vs
+    permanent delete."""
+    return conn.execute(
+        "SELECT 1 FROM order_items WHERE product_id = ? LIMIT 1", (product_id,)
+    ).fetchone() is not None
+
+
+def addon_has_order_history(conn: sqlite3.Connection, addon_id: int) -> bool:
+    """Same as product_has_order_history, for an addon id against
+    order_item_addons."""
+    return conn.execute(
+        "SELECT 1 FROM order_item_addons WHERE addon_id = ? LIMIT 1", (addon_id,)
+    ).fetchone() is not None
+
+
 def set_cost_at_sale(conn: sqlite3.Connection, item_id: int, cost_at_sale_piasters: int, commit: bool = True) -> None:
     """Phase 9: the recipe-derived cost snapshot for one sold line (0 if
     the item/its add-ons have no recipe at all). Written once, at

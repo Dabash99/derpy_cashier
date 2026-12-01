@@ -135,6 +135,30 @@ def test_apply_import_counts_invalid_rows(db_conn, tmp_path):
     assert counts["new"] == 1
 
 
+def test_export_excludes_archived_products(qapp, db_conn, tmp_path, monkeypatch):
+    from derby.core.db import orders_repo, users_repo
+    from derby.features.menu import menu_service
+
+    monkeypatch.setattr("derby.features.menu.images.app_data_dir", lambda: tmp_path / "appdata")
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    owner = users_repo.get_user(db_conn, owner_id)
+    category_id = categories_repo.create_category(db_conn, "مشروبات")
+    kept_id = products_repo.create_product(db_conn, category_id, "شاي", "", 1500)
+    archived_id = products_repo.create_product(db_conn, category_id, "قهوة", "", 2500)
+    order_id = orders_repo.create_order(db_conn, None, owner_id)
+    orders_repo.create_order_item(db_conn, order_id, "product", archived_id, "قهوة", 2500, 1, 2500)
+    menu_service.delete_product(db_conn, archived_id, owner)
+    assert products_repo.get_product(db_conn, archived_id)["is_archived"] == 1
+    assert kept_id is not None
+
+    export_path = tmp_path / "menu.csv"
+    export_menu_csv(db_conn, export_path)
+
+    exported_text = export_path.read_text(encoding="utf-8-sig")
+    assert "شاي" in exported_text
+    assert "قهوة" not in exported_text
+
+
 def test_export_then_reimport_round_trip_is_idempotent(qapp, db_conn, tmp_path, monkeypatch):
     monkeypatch.setattr("derby.features.menu.images.app_data_dir", lambda: tmp_path / "appdata")
 
@@ -170,3 +194,52 @@ def test_apply_import_auto_creates_category(db_conn, tmp_path):
     categories = categories_repo.list_categories(db_conn)
     assert len(categories) == 1
     assert categories[0]["name"] == "عصائر"
+
+
+def test_classify_ignores_an_archived_product_with_the_same_name(db_conn, tmp_path):
+    """An archived product's name_ar was mangled at archive time, so a
+    plain-name CSV row never matches it -- it is classified NEW, not
+    EXISTS, exactly as CLAUDE.md requires ("CSV import must ignore
+    archived rows when matching existing items")."""
+    from derby.core.db import users_repo
+    from derby.features.menu import menu_service
+
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    owner = users_repo.get_user(db_conn, owner_id)
+    category_id = categories_repo.create_category(db_conn, "مشروبات")
+    product_id = products_repo.create_product(db_conn, category_id, "قهوة", "Coffee", 2000)
+    menu_service.delete_product(db_conn, product_id, owner)  # no history -- hard deleted, not archived
+
+    # Give it real history so the next delete archives instead.
+    product_id = products_repo.create_product(db_conn, category_id, "قهوة", "Coffee", 2000)
+    from derby.core.db import orders_repo
+
+    order_id = orders_repo.create_order(db_conn, None, owner_id)
+    orders_repo.create_order_item(db_conn, order_id, "product", product_id, "قهوة", 2000, 1, 2000)
+    menu_service.delete_product(db_conn, product_id, owner)
+    assert products_repo.get_product(db_conn, product_id)["is_archived"] == 1
+
+    row = classify_row(db_conn, _raw(category="مشروبات", name_ar="قهوة"), tmp_path)
+
+    assert row.status == STATUS_NEW
+
+
+def test_classify_ignores_an_archived_category_with_the_same_name(db_conn, tmp_path):
+    from derby.core.db import users_repo
+    from derby.features.menu import menu_service
+
+    owner_id = users_repo.create_user(db_conn, "Owner", users_repo.ROLE_OWNER, "1111")
+    owner = users_repo.get_user(db_conn, owner_id)
+    category_id = categories_repo.create_category(db_conn, "مشروبات")
+    product_id = products_repo.create_product(db_conn, category_id, "قهوة", "", 2000)
+    from derby.core.db import orders_repo
+
+    order_id = orders_repo.create_order(db_conn, None, owner_id)
+    orders_repo.create_order_item(db_conn, order_id, "product", product_id, "قهوة", 2000, 1, 2000)
+    menu_service.delete_category(db_conn, category_id, owner, strategy=menu_service.STRATEGY_DELETE_WITH_PRODUCTS)
+    assert categories_repo.get_category(db_conn, category_id)["is_archived"] == 1
+
+    row = classify_row(db_conn, _raw(category="مشروبات", name_ar="قهوة"), tmp_path)
+
+    # The archived category is ignored entirely -- a fresh "مشروبات" is NEW.
+    assert row.status == STATUS_NEW

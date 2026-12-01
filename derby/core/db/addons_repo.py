@@ -2,11 +2,19 @@
 
 An addon group (e.g. "الإضافات") has a min/max number of selectable addons
 (e.g. "اختر من ١ إلى ٣") and is attached to one or more products.
+
+"is_active" only hides a group/addon from pickers while keeping it fully
+editable. Real removal (archive-or-hard-delete, decided by whether it was
+ever used in order_item_addons or a recipe) is a feature layer concern,
+derby/features/menu/menu_service.py, which calls archive_group/
+delete_group/archive_addon/delete_addon below.
 """
 from __future__ import annotations
 
 import sqlite3
 from typing import List, Optional
+
+from derby.core.utils.time_utils import to_utc_iso, utc_now
 
 # --- groups ------------------------------------------------------------
 
@@ -33,12 +41,23 @@ def get_group(conn: sqlite3.Connection, group_id: int) -> Optional[sqlite3.Row]:
     return conn.execute("SELECT * FROM addon_groups WHERE id = ?", (group_id,)).fetchone()
 
 
-def list_groups(conn: sqlite3.Connection, active_only: bool = False) -> List[sqlite3.Row]:
+def list_groups(
+    conn: sqlite3.Connection, active_only: bool = False, include_archived: bool = False
+) -> List[sqlite3.Row]:
+    clauses = []
     if active_only:
-        return conn.execute(
-            "SELECT * FROM addon_groups WHERE is_active = 1 ORDER BY sort_order, id"
-        ).fetchall()
-    return conn.execute("SELECT * FROM addon_groups ORDER BY sort_order, id").fetchall()
+        clauses.append("is_active = 1")
+    if not include_archived:
+        clauses.append("is_archived = 0")
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return conn.execute("SELECT * FROM addon_groups" + where + " ORDER BY sort_order, id").fetchall()
+
+
+def list_archived_groups(conn: sqlite3.Connection) -> List[sqlite3.Row]:
+    """المحذوفة filter on the Menu screen."""
+    return conn.execute(
+        "SELECT * FROM addon_groups WHERE is_archived = 1 ORDER BY sort_order, id"
+    ).fetchall()
 
 
 def update_group(
@@ -56,6 +75,46 @@ def set_group_active(conn: sqlite3.Connection, group_id: int, is_active: bool) -
         "UPDATE addon_groups SET is_active = ? WHERE id = ?", (1 if is_active else 0, group_id)
     )
     conn.commit()
+
+
+def archive_group(conn: sqlite3.Connection, group_id: int, commit: bool = True) -> None:
+    group = get_group(conn, group_id)
+    if group is None:
+        return
+    mangled_name = "{0} (محذوف #{1})".format(group["name"], group_id)
+    conn.execute(
+        "UPDATE addon_groups SET is_archived = 1, archived_at_utc = ?, archived_name = ?, name = ?, "
+        "is_active = 0 WHERE id = ?",
+        (to_utc_iso(utc_now()), group["name"], mangled_name, group_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def restore_group(conn: sqlite3.Connection, group_id: int, name: str, commit: bool = True) -> None:
+    conn.execute(
+        "UPDATE addon_groups SET is_archived = 0, archived_at_utc = NULL, archived_name = NULL, name = ?, "
+        "is_active = 1 WHERE id = ?",
+        (name, group_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def delete_group(conn: sqlite3.Connection, group_id: int, commit: bool = True) -> None:
+    """Hard delete -- only ever called by menu_service after confirming no
+    addon (archived or not) still references this group."""
+    conn.execute("DELETE FROM addon_groups WHERE id = ?", (group_id,))
+    if commit:
+        conn.commit()
+
+
+def remove_group_links(conn: sqlite3.Connection, group_id: int, commit: bool = True) -> None:
+    """Detaches this group from every product -- called when the group is
+    archived or deleted, since either way it must stop being offered."""
+    conn.execute("DELETE FROM product_addon_groups WHERE group_id = ?", (group_id,))
+    if commit:
+        conn.commit()
 
 
 # --- addons --------------------------------------------------------------
@@ -83,14 +142,24 @@ def create_addon(conn: sqlite3.Connection, group_id: int, name: str, price_delta
     return cursor.lastrowid
 
 
-def list_addons(conn: sqlite3.Connection, group_id: int, active_only: bool = False) -> List[sqlite3.Row]:
+def list_addons(
+    conn: sqlite3.Connection, group_id: int, active_only: bool = False, include_archived: bool = False
+) -> List[sqlite3.Row]:
+    clauses = ["group_id = ?"]
     if active_only:
-        return conn.execute(
-            "SELECT * FROM addons WHERE group_id = ? AND is_active = 1 ORDER BY sort_order, id",
-            (group_id,),
-        ).fetchall()
+        clauses.append("is_active = 1")
+    if not include_archived:
+        clauses.append("is_archived = 0")
+    where = " WHERE " + " AND ".join(clauses)
     return conn.execute(
-        "SELECT * FROM addons WHERE group_id = ? ORDER BY sort_order, id", (group_id,)
+        "SELECT * FROM addons" + where + " ORDER BY sort_order, id", (group_id,)
+    ).fetchall()
+
+
+def list_archived_addons(conn: sqlite3.Connection, group_id: int) -> List[sqlite3.Row]:
+    """المحذوفة filter on the add-on groups panel."""
+    return conn.execute(
+        "SELECT * FROM addons WHERE group_id = ? AND is_archived = 1 ORDER BY sort_order, id", (group_id,)
     ).fetchall()
 
 
@@ -105,6 +174,38 @@ def update_addon(conn: sqlite3.Connection, addon_id: int, name: str, price_delta
 def set_addon_active(conn: sqlite3.Connection, addon_id: int, is_active: bool) -> None:
     conn.execute("UPDATE addons SET is_active = ? WHERE id = ?", (1 if is_active else 0, addon_id))
     conn.commit()
+
+
+def archive_addon(conn: sqlite3.Connection, addon_id: int, commit: bool = True) -> None:
+    addon = get_addon(conn, addon_id)
+    if addon is None:
+        return
+    mangled_name = "{0} (محذوف #{1})".format(addon["name"], addon_id)
+    conn.execute(
+        "UPDATE addons SET is_archived = 1, archived_at_utc = ?, archived_name = ?, name = ?, "
+        "is_active = 0 WHERE id = ?",
+        (to_utc_iso(utc_now()), addon["name"], mangled_name, addon_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def restore_addon(conn: sqlite3.Connection, addon_id: int, name: str, commit: bool = True) -> None:
+    conn.execute(
+        "UPDATE addons SET is_archived = 0, archived_at_utc = NULL, archived_name = NULL, name = ?, "
+        "is_active = 1 WHERE id = ?",
+        (name, addon_id),
+    )
+    if commit:
+        conn.commit()
+
+
+def delete_addon(conn: sqlite3.Connection, addon_id: int, commit: bool = True) -> None:
+    """Hard delete -- only ever called by menu_service after confirming
+    the addon has no order/recipe history."""
+    conn.execute("DELETE FROM addons WHERE id = ?", (addon_id,))
+    if commit:
+        conn.commit()
 
 
 # --- product <-> group links ----------------------------------------------
