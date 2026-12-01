@@ -226,3 +226,55 @@ def test_no_removeprefix_or_removesuffix():
         if "removeprefix" in text or "removesuffix" in text:
             offenders.append(str(file_path.relative_to(PROJECT_ROOT)))
     assert offenders == []
+
+
+def _all_bat_files():
+    # Only the repo's own .bat files -- never .venv/venv32, which ship
+    # their own activate.bat/deactivate.bat we don't control.
+    ignored_dirs = {".venv", "venv32", ".git"}
+    offenders = []
+    for file_path in PROJECT_ROOT.rglob("*.bat"):
+        relative_parts = file_path.relative_to(PROJECT_ROOT).parts
+        if ignored_dirs.intersection(relative_parts):
+            continue
+        offenders.append(file_path)
+    return sorted(offenders)
+
+
+@pytest.mark.parametrize("file_path", _all_bat_files(), ids=lambda p: str(p.relative_to(PROJECT_ROOT)))
+def test_bat_files_are_ascii_crlf_no_bom(file_path: Path):
+    """A .bat file with LF-only endings, a UTF-8 BOM, or non-ASCII bytes
+    (e.g. Arabic text) makes cmd.exe mis-parse the file -- it reads lines
+    using the console's codepage, not UTF-8, and can desync mid-word
+    ("'m' is not recognized" from the middle of "build"). Keep these files
+    plain ASCII with CRLF endings; put any Arabic-facing text in Python
+    instead (dev tooling under tools/ should print English only -- see
+    CLAUDE.md and tests/test_policy.py's networking checks for the same
+    "keep tools/ plain" spirit)."""
+    raw_bytes = file_path.read_bytes()
+    relative_path = str(file_path.relative_to(PROJECT_ROOT))
+
+    assert not raw_bytes.startswith(b"\xef\xbb\xbf"), "{0} has a UTF-8 BOM".format(relative_path)
+
+    non_ascii_offsets = [i for i, b in enumerate(raw_bytes) if b > 0x7F]
+    assert not non_ascii_offsets, "{0} has non-ASCII byte(s) at offset(s) {1}".format(
+        relative_path, non_ascii_offsets[:10]
+    )
+
+    lone_lf_count = raw_bytes.count(b"\n") - raw_bytes.count(b"\r\n")
+    assert lone_lf_count == 0, "{0} has {1} LF-only line ending(s) -- should be CRLF".format(
+        relative_path, lone_lf_count
+    )
+
+
+@pytest.mark.parametrize("file_path", _all_bat_files(), ids=lambda p: str(p.relative_to(PROJECT_ROOT)))
+def test_bat_files_do_not_self_invoke(file_path: Path):
+    """A .bat wrapper that calls itself by name (directly, or via "call")
+    would recurse instead of handing off to the Python orchestrator."""
+    own_name = file_path.name
+    text = file_path.read_text(encoding="ascii")
+    pattern = re.compile(r"(?:^|[\s&|(])(?:call\s+)?\"?(?:%~dp0)?{0}\"?".format(re.escape(own_name)), re.IGNORECASE)
+    lines_calling_self = [line for line in text.splitlines() if pattern.search(line) and not line.strip().startswith("rem")]
+    assert lines_calling_self == [], "{0} appears to invoke itself: {1}".format(
+        str(file_path.relative_to(PROJECT_ROOT)), lines_calling_self
+    )
