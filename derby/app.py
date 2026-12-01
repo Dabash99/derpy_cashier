@@ -319,13 +319,19 @@ def migrate_with_pre_backup(conn, db_path: Path):
     """
     current_version = conn.execute("PRAGMA user_version").fetchone()[0]
     needs_migration = 0 < current_version < len(migrations_module.MIGRATIONS)
+    backup_path = None
     if needs_migration:
         backup_dir = Path(settings_repo.get(conn, "backup_folder_primary") or default_backup_dir())
         try:
-            backup_service.verified_pre_migration_backup(conn, db_path, backup_dir, utc_now())
+            backup_path = backup_service.verified_pre_migration_backup(conn, db_path, backup_dir, utc_now())
         except Exception as exc:
             return ar.PRE_MIGRATION_BACKUP_FAILED_MESSAGE.format(error=str(exc))
-    run_pending_migrations(conn)
+    try:
+        run_pending_migrations(conn)
+    except Exception as exc:
+        if backup_path is None:
+            raise  # a brand-new (version 0) db has no data to lose -- a bug here is not a data-safety issue
+        return ar.MIGRATION_FAILED_MESSAGE.format(error=str(exc), backup_path=str(backup_path))
     return None
 
 

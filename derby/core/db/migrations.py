@@ -1329,12 +1329,37 @@ def run_pending_migrations(conn: sqlite3.Connection) -> None:
     for version, migrate in enumerate(MIGRATIONS, start=1):
         if version <= current_version:
             continue
+        # SQLite enforces a parent table's foreign keys on DROP TABLE,
+        # even against a table a migration is about to replace with an
+        # identically-named rebuild (needed whenever a CHECK constraint
+        # must widen, e.g. migration 0018's order_items rebuild) -- any
+        # pre-existing child row (order_item_addons, ps_sessions, ...)
+        # makes that DROP fail with "FOREIGN KEY constraint failed" on a
+        # real cafe's data, even though the rebuild is a pure, data-
+        # preserving rename once finished. PRAGMA foreign_keys can only
+        # be changed outside a transaction, so it is toggled off for
+        # this one migration's BEGIN/COMMIT.
+        #
+        # foreign_key_check runs INSIDE that same transaction, before
+        # commit -- not after -- so a violation rolls the migration back
+        # (leaving PRAGMA user_version at the previous, unmigrated value
+        # and none of the partial schema applied) instead of persisting
+        # bad data to disk and only complaining afterwards. foreign_keys
+        # is always put back ON in `finally`, whichever path is taken.
+        conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN")
         try:
             migrate(conn)
+            violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise sqlite3.IntegrityError(
+                    "migration {0} left foreign key violations: {1}".format(version, violations)
+                )
             conn.execute("PRAGMA user_version = {0}".format(version))
         except Exception:
             conn.rollback()
             raise
         else:
             conn.commit()
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
