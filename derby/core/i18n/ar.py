@@ -241,6 +241,11 @@ POS_REMOVE_DISCOUNT_BUTTON = "إزالة الخصم"
 POS_PAY_BUTTON = "دفع"
 POS_CANCEL_ORDER_BUTTON = "إلغاء الطلب"
 POS_BACK_TO_TABLES_BUTTON = "رجوع للترابيزات"
+# The RTL-correct "back" arrow glyph (points right, not left, under
+# right-to-left layout) for the compact icon button next to it -- see
+# derby/features/pos/pos_screen.py.
+POS_BACK_ARROW_GLYPH = "→"
+POS_BACK_ARROW_TOOLTIP = "رجوع"
 POS_TAKEAWAY_BUTTON = "طلب تيك أواي جديد"
 POS_EMPTY_CART = "السلة فارغة"
 POS_REMOVE_ITEM_BUTTON = "حذف"

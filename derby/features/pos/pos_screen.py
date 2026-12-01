@@ -7,6 +7,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
+from PySide2.QtCore import Signal
 from PySide2.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -32,6 +33,17 @@ from derby.features.pos.product_grid import ProductGrid
 
 
 class PosScreen(QWidget):
+    # Emitted when the user backs out of the working page (arrow button,
+    # the "رجوع" button, Esc, or automatically after a successful
+    # pay/cancel) -- payload is the screen key ("tables"/"playstation"/
+    # "daily_stats", i.e. the dashboard) the working page was entered
+    # FROM, or "" if it was entered directly from this screen's own
+    # chooser (nothing to return to but the chooser, which this screen
+    # has already shown itself by the time this fires). MainWindow
+    # listens and additionally navigates to that screen -- see
+    # main_window._on_pos_back_requested.
+    back_requested = Signal(str)
+
     def __init__(self, conn: sqlite3.Connection, user: sqlite3.Row, parent: QWidget = None) -> None:
         super().__init__(parent)
         self._conn = conn
@@ -42,6 +54,11 @@ class PosScreen(QWidget):
         self._pending_table_id = None
         self._pending_is_takeaway = False
         self._pending_label = None
+        # Which screen (if any) the working page was navigated in FROM --
+        # see open_table()/open_order()/start_takeaway_pending() and
+        # go_back(). None means "entered from this screen's own chooser",
+        # i.e. there is nowhere to go back to but that chooser.
+        self._came_from = None
 
         self._stack = QStackedWidget()
         outer = QVBoxLayout(self)
@@ -91,20 +108,25 @@ class PosScreen(QWidget):
             button.clicked.connect(lambda _checked=False, tid=table["id"]: self._on_start_table(tid))
             self._chooser_grid.addWidget(button, row, col)
 
-    def open_table(self, table_id: int) -> None:
+    def open_table(self, table_id: int, came_from: Optional[str] = None) -> None:
         """Entry point for both the chooser grid above and the Tables
         screen's card click: an existing order is opened as-is, but a free
         table opens a PENDING working page with no order row at all --
-        one is only created once the first item/session makes it real."""
+        one is only created once the first item/session makes it real.
+
+        `came_from` is the screen key to return to on "back" -- None
+        (the chooser-grid's own default) means "nowhere but this
+        screen's own chooser"."""
         order = orders_repo.get_open_order_for_table(self._conn, table_id)
         if order is not None:
-            self.open_order(order["id"])
+            self.open_order(order["id"], came_from=came_from)
             return
         table = tables_repo.get_table(self._conn, table_id)
         self._current_order_id = None
         self._pending_table_id = table_id
         self._pending_is_takeaway = False
         self._pending_label = None
+        self._came_from = came_from
         self._order_label.setText(table["name"] if table is not None else "")
         self._cart_panel.set_order(None)
         self._stack.setCurrentWidget(self._working_page)
@@ -112,14 +134,16 @@ class PosScreen(QWidget):
     def _on_start_table(self, table_id: int) -> None:
         self.open_table(table_id)
 
-    def start_takeaway_pending(self, label: Optional[str] = None) -> None:
+    def start_takeaway_pending(self, label: Optional[str] = None, came_from: Optional[str] = None) -> None:
         """Entry point for both the chooser page's own button and the
-        Tables screen's "+ طلب تيك أواي" -- opens an EMPTY draft with no
-        order row yet (lazy creation, same rule as a free table)."""
+        Tables/dashboard screens' "+ طلب تيك أواي" -- opens an EMPTY draft
+        with no order row yet (lazy creation, same rule as a free table).
+        See open_table() for what `came_from` means."""
         self._current_order_id = None
         self._pending_table_id = None
         self._pending_is_takeaway = True
         self._pending_label = (label or "").strip() or None
+        self._came_from = came_from
         self._order_label.setText(self._pending_label or ar.TABLES_TAKEAWAY_SECTION)
         self._cart_panel.set_order(None)
         self._stack.setCurrentWidget(self._working_page)
@@ -150,10 +174,22 @@ class PosScreen(QWidget):
         outer = QVBoxLayout(page)
 
         # Order matters under RTL: Qt mirrors a QHBoxLayout so the widget
-        # added first lands at the right/start edge. "دفع" (primary) is
-        # added first so it sits closest to the start side, "رجوع" last
-        # (least prominent, a plain exit action).
+        # added first lands at the right/start edge. The back ARROW is
+        # added first on purpose -- it belongs at the top-start corner of
+        # the header (CLAUDE.md Part E spec), a discoverable affordance
+        # in addition to (not instead of) the existing "رجوع" text button,
+        # which stays at the end where it always was. "دفع" (primary) is
+        # added right after the title so it sits closest to the start
+        # side of the right-hand button group, "رجوع" last (least
+        # prominent, a plain exit action).
         header = QHBoxLayout()
+
+        self._back_arrow_button = QPushButton(ar.POS_BACK_ARROW_GLYPH)
+        self._back_arrow_button.setToolTip(ar.POS_BACK_ARROW_TOOLTIP)
+        self._back_arrow_button.setAccessibleName(ar.POS_BACK_ARROW_TOOLTIP)
+        self._back_arrow_button.clicked.connect(self.go_back)
+        header.addWidget(self._back_arrow_button)
+
         order_label = QLabel("")
         order_label.setProperty("role", "title")
         header.addWidget(order_label)
@@ -170,7 +206,7 @@ class PosScreen(QWidget):
         header.addWidget(cancel_button)
 
         back_button = QPushButton(ar.POS_BACK_TO_TABLES_BUTTON)
-        back_button.clicked.connect(self._on_back_to_chooser)
+        back_button.clicked.connect(self.go_back)
         header.addWidget(back_button)
         outer.addLayout(header)
 
@@ -187,11 +223,12 @@ class PosScreen(QWidget):
         outer.addLayout(body)
         return page, order_label, product_grid, cart_panel
 
-    def open_order(self, order_id: int) -> None:
+    def open_order(self, order_id: int, came_from: Optional[str] = None) -> None:
         self._current_order_id = order_id
         self._pending_table_id = None
         self._pending_is_takeaway = False
         self._pending_label = None
+        self._came_from = came_from
         order = orders_repo.get_order(self._conn, order_id)
         if order["table_id"]:
             table = tables_repo.get_table(self._conn, order["table_id"])
@@ -212,12 +249,35 @@ class PosScreen(QWidget):
         self._pending_table_id = None
         self._pending_is_takeaway = False
         self._pending_label = None
+        self._came_from = None
         orders_service.auto_cancel_empty_open_orders(self._conn, self._user["id"])
 
+    def is_on_working_page(self) -> bool:
+        """Used by MainWindow to decide whether Esc should act as "back"
+        right now (only meaningful while an order is actually open)."""
+        return self._stack.currentWidget() is self._working_page
+
+    def go_back(self) -> None:
+        """The single "back" action -- wired to both the arrow button and
+        the "رجوع" text button, and to Esc (see MainWindow). Also what
+        a successful pay/cancel falls through to below, so "return to
+        where we came from" and "leave_screen()'s sweep runs" are
+        guaranteed on every exit from the working page, not just an
+        explicit button press."""
+        self._on_back_to_chooser()
+
     def _on_back_to_chooser(self) -> None:
+        # Captured before leave_screen() clears it.
+        came_from = self._came_from
         self.leave_screen()
         self._refresh_chooser()
         self._stack.setCurrentWidget(self._chooser_page)
+        # Always land on this screen's own chooser first (a safe default
+        # that needs no validation), then let MainWindow additionally
+        # navigate to the remembered origin screen if there is one it
+        # still recognizes -- see main_window._on_pos_back_requested for
+        # the "origin is gone -> stay on the POS chooser" fallback.
+        self.back_requested.emit(came_from or "")
 
     def _on_product_clicked(self, product_id: int) -> None:
         group_ids = addons_repo.get_product_group_ids(self._conn, product_id)

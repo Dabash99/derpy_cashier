@@ -6,10 +6,22 @@ from __future__ import annotations
 import sqlite3
 import sys
 from pathlib import Path
+from typing import Optional
 
 from PySide2.QtCore import Qt, Signal
 from PySide2.QtGui import QKeySequence
-from PySide2.QtWidgets import QHBoxLayout, QMainWindow, QShortcut, QStackedWidget, QVBoxLayout, QWidget
+from PySide2.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLineEdit,
+    QMainWindow,
+    QPlainTextEdit,
+    QShortcut,
+    QStackedWidget,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from derby.core.db import settings_repo
 from derby.core.i18n import ar
@@ -156,42 +168,75 @@ class MainWindow(QMainWindow):
 
         pos_screen = self._screens.get("pos")
         if pos_screen is not None:
+            # Each origin screen is wired with its OWN key (instead of
+            # one shared slot) so PosScreen can remember which screen to
+            # return to on "back" -- see pos_screen.back_requested and
+            # _on_pos_back_requested() below.
+            pos_screen.back_requested.connect(self._on_pos_back_requested)
+
             tables_screen = self._screens.get("tables")
             if tables_screen is not None:
-                tables_screen.order_opened.connect(self._on_order_opened_from_tables)
-                tables_screen.table_selected.connect(self._on_table_selected_from_tables)
-                tables_screen.takeaway_requested.connect(self._on_takeaway_requested_from_tables)
+                tables_screen.order_opened.connect(
+                    lambda order_id: self._on_order_opened_from_tables(order_id, "tables")
+                )
+                tables_screen.table_selected.connect(
+                    lambda table_id: self._on_table_selected_from_tables(table_id, "tables")
+                )
+                tables_screen.takeaway_requested.connect(
+                    lambda label: self._on_takeaway_requested_from_tables(label, "tables")
+                )
             playstation_screen = self._screens.get("playstation")
             if playstation_screen is not None:
-                playstation_screen.order_opened.connect(self._on_order_opened_from_tables)
+                playstation_screen.order_opened.connect(
+                    lambda order_id: self._on_order_opened_from_tables(order_id, "playstation")
+                )
 
         daily_stats_screen = self._screens.get("daily_stats")
         if daily_stats_screen is not None:
-            daily_stats_screen.takeaway_requested.connect(self._on_takeaway_requested_from_tables)
+            # "daily_stats", not "dashboard" -- must match this screen's
+            # own key in self._screens (see SECTIONS in sidebar.py) for
+            # _on_pos_back_requested()'s lookup to find it again.
+            daily_stats_screen.takeaway_requested.connect(
+                lambda label: self._on_takeaway_requested_from_tables(label, "daily_stats")
+            )
             daily_stats_screen.navigate_requested.connect(self._on_navigate)
-            daily_stats_screen.order_opened.connect(self._on_order_opened_from_tables)
+            daily_stats_screen.order_opened.connect(
+                lambda order_id: self._on_order_opened_from_tables(order_id, "daily_stats")
+            )
 
     def _on_closing_changed(self) -> None:
         if self._closing_banner is not None:
             self._closing_banner.reload()
 
-    def _on_order_opened_from_tables(self, order_id: int) -> None:
+    def _on_order_opened_from_tables(self, order_id: int, came_from: Optional[str] = None) -> None:
         pos_screen = self._screens.get("pos")
         if pos_screen is not None:
-            pos_screen.open_order(order_id)
+            pos_screen.open_order(order_id, came_from=came_from)
             self._on_navigate("pos")
 
-    def _on_table_selected_from_tables(self, table_id: int) -> None:
+    def _on_table_selected_from_tables(self, table_id: int, came_from: Optional[str] = None) -> None:
         pos_screen = self._screens.get("pos")
         if pos_screen is not None:
-            pos_screen.open_table(table_id)
+            pos_screen.open_table(table_id, came_from=came_from)
             self._on_navigate("pos")
 
-    def _on_takeaway_requested_from_tables(self, label: str) -> None:
+    def _on_takeaway_requested_from_tables(self, label: str, came_from: Optional[str] = None) -> None:
         pos_screen = self._screens.get("pos")
         if pos_screen is not None:
-            pos_screen.start_takeaway_pending(label)
+            pos_screen.start_takeaway_pending(label, came_from=came_from)
             self._on_navigate("pos")
+
+    def _on_pos_back_requested(self, came_from: str) -> None:
+        """PosScreen has already shown its own chooser page by the time
+        this fires (a safe default that needs no validation) -- this
+        only handles the EXTRA step of also switching the main window to
+        the remembered origin screen, and only if that key still names a
+        real, currently-built screen. An origin that is no longer valid
+        (e.g. the role lost access to it, or any other reason it is not
+        in self._screens) simply leaves the user on the POS chooser,
+        which is already showing -- the required fallback."""
+        if came_from and came_from in self._screens:
+            self._on_navigate(came_from)
 
     def _on_navigate(self, key: str) -> None:
         current_key = None
@@ -230,6 +275,45 @@ class MainWindow(QMainWindow):
     def _on_lock_requested(self) -> None:
         self._idle_timer.stop()
         self.lock_requested.emit()
+
+    # --- Esc = back (POS working page only) ------------------------------
+
+    def keyPressEvent(self, event) -> None:
+        """Esc triggers the same "back" action as the arrow/"رجوع"
+        buttons -- but only when it is unambiguous: no dialog is open (a
+        modal QDialog has its own event loop and never reaches this
+        override at all, since it isn't this window; the activeModalWidget
+        check below is a defensive backstop for any widget that is modal
+        without being the active window) and focus is not inside a text
+        field being edited, where Esc may have its own meaning instead.
+        Overriding keyPressEvent (rather than a QShortcut, whose
+        WindowShortcut context depends on this window being the platform's
+        "active" window -- not guaranteed under every window manager/
+        offscreen test setup) makes this fire deterministically on a
+        plain key event delivered to this widget, exactly like every
+        other handler here. Any key this method does not claim falls
+        through to the default implementation, so no other shortcut
+        (e.g. F11) is affected."""
+        if event.key() == Qt.Key_Escape and self._try_handle_escape_as_back():
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _try_handle_escape_as_back(self) -> bool:
+        if QApplication.activeModalWidget() is not None:
+            return False
+        focus_widget = QApplication.focusWidget()
+        if isinstance(focus_widget, (QLineEdit, QTextEdit, QPlainTextEdit)):
+            return False
+        pos_screen = self._screens.get("pos")
+        if pos_screen is None:
+            return False
+        if self._content_stack.currentWidget() is not pos_screen:
+            return False
+        if not pos_screen.is_on_working_page():
+            return False
+        pos_screen.go_back()
+        return True
 
     # --- window mode (maximized vs. true fullscreen) --------------------
 
