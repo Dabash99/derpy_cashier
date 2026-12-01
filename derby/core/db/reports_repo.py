@@ -50,7 +50,8 @@ def list_ps_item_rows(conn: sqlite3.Connection, order_ids: Sequence[int]) -> Lis
     return conn.execute(
         """
         SELECT oi.line_total_piasters AS revenue_piasters, COALESCE(oi.cost_at_sale_piasters, 0) AS cost_piasters,
-               oi.ps_session_id AS ps_session_id, ps.device_name_snapshot AS device_name, ps.actual_minutes AS actual_minutes
+               oi.ps_session_id AS ps_session_id, ps.device_name_snapshot AS device_name, ps.actual_minutes AS actual_minutes,
+               ps.prepaid_event_kind AS prepaid_event_kind
         FROM order_items oi
         LEFT JOIN ps_sessions ps ON ps.id = oi.ps_session_id
         WHERE oi.kind = 'ps_time' AND oi.order_id IN ({0})

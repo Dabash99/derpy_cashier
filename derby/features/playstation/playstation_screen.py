@@ -16,6 +16,7 @@ from PySide2.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QTabWidget,
@@ -34,9 +35,18 @@ from derby.features.auth import permissions
 from derby.features.playstation import ps_service
 from derby.features.playstation.ps_adjust_start_dialog import PsAdjustStartDialog
 from derby.features.playstation.ps_device_management_panel import PsDeviceManagementPanel
+from derby.features.playstation.ps_prepaid_dialog import PsPrepaidDialog
 from derby.features.pos import orders_service
-from derby.features.pos.exceptions import DeviceRateNotSetError, SessionRunningError
+from derby.features.pos.exceptions import DeviceRateNotSetError, InvalidTransitionError, SessionRunningError
 from derby.features.tables.move_order_dialog import MoveOrderDialog
+
+
+def _format_mmss_or_hmmss(total_seconds: int) -> str:
+    hours, remainder = divmod(max(0, total_seconds), 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return "{0:d}:{1:02d}:{2:02d}".format(hours, minutes, seconds)
+    return "{0:02d}:{1:02d}".format(minutes, seconds)
 
 _GRID_COLUMNS = 3
 _CARD_MIN_WIDTH = 300
@@ -108,6 +118,38 @@ class _DeviceCard(QFrame):
         self._flags_label.setWordWrap(True)
         layout.addWidget(self._flags_label)
 
+        # --- دفع مقدم (prepaid time) + منبه (alarm) section -----------------
+        self._prepaid_state_label = QLabel("")
+        self._prepaid_state_label.setProperty("variant", "badge")
+        layout.addWidget(self._prepaid_state_label)
+
+        self._prepaid_countdown_label = QLabel("")
+        self._prepaid_countdown_label.setAlignment(Qt.AlignCenter)
+        self._prepaid_countdown_label.setFont(latin_numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
+        layout.addWidget(self._prepaid_countdown_label)
+
+        self._prepaid_progress = QProgressBar()
+        self._prepaid_progress.setRange(0, 1000)
+        self._prepaid_progress.setTextVisible(False)
+        layout.addWidget(self._prepaid_progress)
+
+        prepaid_row = QHBoxLayout()
+        self._prepaid_ack_button = QPushButton(ar.PS_PREPAID_ACK_BUTTON)
+        self._prepaid_ack_button.clicked.connect(self._on_ack_prepaid)
+        prepaid_row.addWidget(self._prepaid_ack_button)
+        self._prepaid_stop_button = QPushButton(ar.PS_PREPAID_STOP_BUTTON)
+        self._prepaid_stop_button.setProperty("danger", "true")
+        self._prepaid_stop_button.clicked.connect(self._on_stop_prepaid)
+        prepaid_row.addWidget(self._prepaid_stop_button)
+        self._prepaid_extend_button = QPushButton(ar.PS_PREPAID_EXTEND_BUTTON)
+        self._prepaid_extend_button.clicked.connect(self._on_extend_prepaid)
+        prepaid_row.addWidget(self._prepaid_extend_button)
+        self._prepaid_convert_button = QPushButton(ar.PS_PREPAID_CONVERT_BUTTON)
+        self._prepaid_convert_button.setProperty("variant", "primary")
+        self._prepaid_convert_button.clicked.connect(self._on_convert_prepaid)
+        prepaid_row.addWidget(self._prepaid_convert_button)
+        layout.addLayout(prepaid_row)
+
         row1 = QHBoxLayout()
         self._start_single_button = QPushButton(ar.PS_START_SINGLE_BUTTON)
         self._start_single_button.clicked.connect(lambda: self._on_start(ps_service.MODE_SINGLE))
@@ -115,6 +157,9 @@ class _DeviceCard(QFrame):
         self._start_multi_button = QPushButton(ar.PS_START_MULTI_BUTTON)
         self._start_multi_button.clicked.connect(lambda: self._on_start(ps_service.MODE_MULTI))
         row1.addWidget(self._start_multi_button)
+        self._prepaid_start_button = QPushButton(ar.PS_PREPAID_START_BUTTON)
+        self._prepaid_start_button.clicked.connect(self._on_start_prepaid)
+        row1.addWidget(self._prepaid_start_button)
         self._switch_button = QPushButton("")
         self._switch_button.clicked.connect(self._on_switch)
         row1.addWidget(self._switch_button)
@@ -147,6 +192,9 @@ class _DeviceCard(QFrame):
 
     def has_running_session(self) -> bool:
         return ps_sessions_repo.get_running_session(self._conn, self._device_id) is not None
+
+    def has_active_prepaid_timer(self) -> bool:
+        return ps_service.get_running_prepaid_timer(self._conn, self._device_id) is not None
 
     def refresh(self) -> None:
         """Only sets text/visibility on the persistent widgets above -- no
@@ -182,6 +230,7 @@ class _DeviceCard(QFrame):
             flags.append(ar.PS_FLAG_PREVIOUS_DAY)
         self._flags_label.setText(" | ".join(flags))
 
+        prepaid = state["prepaid_timer"]
         if running is not None:
             mode_label = ar.PS_MODE_SINGLE_LABEL if running["mode"] == ps_service.MODE_SINGLE else ar.PS_MODE_MULTI_LABEL
             self._state_label.setText(ar.PS_STATE_RUNNING.format(mode=mode_label))
@@ -197,13 +246,18 @@ class _DeviceCard(QFrame):
             self._switch_button.setText(
                 ar.PS_SWITCH_TO_MULTI_BUTTON if running["mode"] == ps_service.MODE_SINGLE else ar.PS_SWITCH_TO_SINGLE_BUTTON
             )
-            self._set_buttons_visible(start=False, switch=True, stop=True, open_invoice=True, move=False, close_empty=False)
+            self._set_buttons_visible(
+                start=False, switch=True, stop=True, open_invoice=True, move=False, close_empty=False, prepaid_start=False
+            )
         elif order is not None and orders_repo.list_order_items(self._conn, order["id"]):
             self._state_label.setText(ar.PS_STATE_STOPPED_WITH_ORDER)
             self._mode_badge_label.setVisible(False)
             self._elapsed_label.setText("")
             self._price_label.setText("")
-            self._set_buttons_visible(start=True, switch=False, stop=False, open_invoice=True, move=True, close_empty=False)
+            self._set_buttons_visible(
+                start=True, switch=False, stop=False, open_invoice=True, move=True, close_empty=False,
+                prepaid_start=prepaid is None,
+            )
         elif order is not None:
             # A leftover order with no items left (e.g. its only ps_time
             # line was removed) -- one-click close, no approval needed.
@@ -211,19 +265,88 @@ class _DeviceCard(QFrame):
             self._mode_badge_label.setVisible(False)
             self._elapsed_label.setText("")
             self._price_label.setText("")
-            self._set_buttons_visible(start=True, switch=False, stop=False, open_invoice=False, move=False, close_empty=True)
+            self._set_buttons_visible(
+                start=True, switch=False, stop=False, open_invoice=False, move=False, close_empty=True,
+                prepaid_start=prepaid is None,
+            )
         else:
             self._state_label.setText(ar.PS_STATE_FREE)
             self._mode_badge_label.setVisible(False)
             self._elapsed_label.setText("")
             self._price_label.setText("")
-            self._set_buttons_visible(start=True, switch=False, stop=False, open_invoice=False, move=False, close_empty=False)
+            self._set_buttons_visible(
+                start=True, switch=False, stop=False, open_invoice=False, move=False, close_empty=False,
+                prepaid_start=prepaid is None,
+            )
+
+        self._refresh_prepaid_section(prepaid)
+
+    def has_active_prepaid_alarm(self) -> bool:
+        state = ps_service.current_state(self._conn, self._device_id)
+        prepaid = state["prepaid_timer"]
+        return prepaid is not None and prepaid["should_alarm"]
+
+    def prepaid_device_name(self):
+        prepaid = ps_service.current_state(self._conn, self._device_id)["prepaid_timer"]
+        return prepaid["device_name"] if prepaid is not None else None
+
+    def set_alarm_flash(self, on: bool) -> None:
+        """Toggled every second by the screen's own timer while this
+        card's prepaid timer is expired and unacknowledged -- a plain
+        boolean flip, no extra state kept here."""
+        self.setProperty("prepaidAlarm", "true" if on else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def _refresh_prepaid_section(self, prepaid) -> None:
+        if prepaid is None:
+            self.set_alarm_flash(False)
+            self._prepaid_state_label.setVisible(False)
+            self._prepaid_countdown_label.setVisible(False)
+            self._prepaid_progress.setVisible(False)
+            self._prepaid_ack_button.setVisible(False)
+            self._prepaid_stop_button.setVisible(False)
+            self._prepaid_extend_button.setVisible(False)
+            self._prepaid_convert_button.setVisible(False)
+            return
+
+        mode_label = ar.PS_MODE_SINGLE_LABEL if prepaid["mode"] == ps_service.MODE_SINGLE else ar.PS_MODE_MULTI_LABEL
+        self._prepaid_state_label.setVisible(True)
+        self._prepaid_countdown_label.setVisible(True)
+        self._prepaid_progress.setVisible(True)
+        self._prepaid_ack_button.setVisible(prepaid["should_alarm"])
+        self._prepaid_stop_button.setVisible(True)
+        self._prepaid_extend_button.setVisible(True)
+        self._prepaid_convert_button.setVisible(prepaid["is_expired"])
+
+        if prepaid["is_expired"]:
+            self._prepaid_state_label.setText(
+                "{0} — {1}".format(ar.PS_PREPAID_STATE_RUNNING.format(mode=mode_label), ar.PS_PREPAID_STATE_EXPIRED)
+            )
+            self._prepaid_countdown_label.setText(
+                ar.PS_PREPAID_OVERTIME_LABEL.format(time=_format_mmss_or_hmmss(prepaid["overtime_seconds"]))
+            )
+            self._prepaid_progress.setValue(1000)
+        else:
+            self._prepaid_state_label.setText(ar.PS_PREPAID_STATE_RUNNING.format(mode=mode_label))
+            self._prepaid_countdown_label.setText(
+                ar.PS_PREPAID_REMAINING_LABEL.format(time=_format_mmss_or_hmmss(prepaid["remaining_seconds"]))
+            )
+            planned_seconds = max(1, prepaid["planned_minutes"] * 60)
+            elapsed_fraction = 1.0 - (prepaid["remaining_seconds"] / float(planned_seconds))
+            self._prepaid_progress.setValue(int(max(0.0, min(1.0, elapsed_fraction)) * 1000))
+        if not prepaid["should_alarm"]:
+            # Stays off once silenced ("تم") or while still counting down
+            # -- only the screen's own 1-second tick (see PlaystationScreen
+            # ._tick) turns it ON, by flipping it every tick while active.
+            self.set_alarm_flash(False)
 
     def _set_buttons_visible(
-        self, start: bool, switch: bool, stop: bool, open_invoice: bool, move: bool, close_empty: bool
+        self, start: bool, switch: bool, stop: bool, open_invoice: bool, move: bool, close_empty: bool, prepaid_start: bool
     ) -> None:
         self._start_single_button.setVisible(start)
         self._start_multi_button.setVisible(start)
+        self._prepaid_start_button.setVisible(start and prepaid_start)
         self._switch_button.setVisible(switch)
         self._stop_button.setVisible(stop)
         self._adjust_start_button.setVisible(stop)  # only meaningful while a session is running
@@ -238,6 +361,53 @@ class _DeviceCard(QFrame):
         except (DeviceRateNotSetError, SessionRunningError) as error:
             self._error_label.setText(str(error))
             return
+        self.refresh()
+        self.state_changed.emit()
+
+    def _on_start_prepaid(self) -> None:
+        self._error_label.setText("")
+        dialog = PsPrepaidDialog(self._conn, self._device_id, self._user, is_extend=False, parent=self)
+        if dialog.exec_() == QDialog.Accepted:
+            self.refresh()
+            self.state_changed.emit()
+
+    def _on_extend_prepaid(self) -> None:
+        self._error_label.setText("")
+        dialog = PsPrepaidDialog(self._conn, self._device_id, self._user, is_extend=True, parent=self)
+        if dialog.exec_() == QDialog.Accepted:
+            self.refresh()
+            self.state_changed.emit()
+
+    def _on_stop_prepaid(self) -> None:
+        self._error_label.setText("")
+        try:
+            ps_service.stop_prepaid_session(self._conn, self._device_id, self._user)
+        except InvalidTransitionError as error:
+            self._error_label.setText(str(error))
+            return
+        self.set_alarm_flash(False)
+        self.refresh()
+        self.state_changed.emit()
+
+    def _on_convert_prepaid(self) -> None:
+        self._error_label.setText("")
+        try:
+            ps_service.convert_prepaid_to_hourly(self._conn, self._device_id, self._user)
+        except (DeviceRateNotSetError, SessionRunningError, InvalidTransitionError) as error:
+            self._error_label.setText(str(error))
+            return
+        self.set_alarm_flash(False)
+        self.refresh()
+        self.state_changed.emit()
+
+    def _on_ack_prepaid(self) -> None:
+        self._error_label.setText("")
+        try:
+            ps_service.acknowledge_prepaid_alarm(self._conn, self._device_id, self._user)
+        except InvalidTransitionError as error:
+            self._error_label.setText(str(error))
+            return
+        self.set_alarm_flash(False)
         self.refresh()
         self.state_changed.emit()
 
@@ -305,6 +475,7 @@ class PlaystationScreen(RefreshOnChangeMixin, QWidget):
         self._conn = conn
         self._user = user
         self._cards = {}
+        self._flash_on = False
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -364,12 +535,17 @@ class PlaystationScreen(RefreshOnChangeMixin, QWidget):
         self._update_timer_state()
 
     def _tick(self) -> None:
+        self._flash_on = not self._flash_on
         for card in self._cards.values():
             card.refresh()
+            if card.has_active_prepaid_alarm():
+                card.set_alarm_flash(self._flash_on)
         self._update_timer_state()
 
     def _update_timer_state(self) -> None:
-        any_running = any(card.has_running_session() for card in self._cards.values())
+        any_running = any(
+            card.has_running_session() or card.has_active_prepaid_timer() for card in self._cards.values()
+        )
         if any_running and not self._timer.isActive():
             self._timer.start()
         elif not any_running and self._timer.isActive():

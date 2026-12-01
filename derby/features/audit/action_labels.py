@@ -42,6 +42,12 @@ ACTION_LABELS: Dict[str, str] = {
     "ps_match_added": "إضافة ماتش",
     "ps_match_removed": "حذف ماتش",
     "ps_match_price_changed": "تغيير سعر الماتش",
+    "ps_prepaid_started": "بدء دفع مقدم بلايستيشن",
+    "ps_prepaid_extended": "تمديد دفع مقدم بلايستيشن",
+    "ps_prepaid_alarm_acknowledged": "تم تنبيه دفع مقدم بلايستيشن",
+    "ps_prepaid_converted_to_hourly": "تحويل دفع مقدم إلى بالساعة",
+    "ps_prepaid_stopped_early": "إنهاء دفع مقدم قبل الموعد",
+    "ps_prepaid_voided": "إبطال دفع مقدم بلايستيشن",
     # Expenses
     "expense_created": "تسجيل مصروف",
     "expense_voided": "إبطال مصروف",

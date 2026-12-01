@@ -31,6 +31,7 @@ from derby.core.db import (
     expense_categories_repo,
     expenses_repo,
     orders_repo,
+    ps_prepaid_timers_repo,
     ps_sessions_repo,
     reports_repo,
     settings_repo,
@@ -117,6 +118,8 @@ class ReportResult:
     average_per_day_piasters: int = 0
     open_orders_count: int = 0
     running_sessions_count: int = 0
+    running_prepaid_timers_count: int = 0
+    prepaid_sessions_count: int = 0
     previous_day_open_orders_count: int = 0
 
     # --- Phase 9: COGS / profit (owner only, see permissions.view_profit_report) ---
@@ -204,12 +207,19 @@ def _aggregate_product_items(rows):
 def _aggregate_ps_items(rows):
     by_device: Dict[str, Dict[str, int]] = {}
     total_cost = 0
+    prepaid_sessions_count = 0
     for row in rows:
         device_name = row["device_name"] or _UNSPECIFIED_CATEGORY
         stat = by_device.setdefault(device_name, {"revenue_piasters": 0, "minutes": 0})
         stat["revenue_piasters"] += row["revenue_piasters"]
         stat["minutes"] += row["actual_minutes"] or 0
         total_cost += row["cost_piasters"]
+        # Counting only the START event (never an extension) of each
+        # prepaid timer -- a timer is one "جلسة دفع مقدم" no matter how
+        # many extensions it got, each of which is its own separate row
+        # here (see migration 19's docstring).
+        if row["prepaid_event_kind"] == "start":
+            prepaid_sessions_count += 1
 
     devices = [
         DeviceStats(device_name=name, revenue_piasters=stat["revenue_piasters"], minutes=stat["minutes"])
@@ -217,7 +227,7 @@ def _aggregate_ps_items(rows):
     ]
     devices.sort(key=lambda d: d.revenue_piasters, reverse=True)
     total_revenue = sum(d.revenue_piasters for d in devices)
-    return devices, total_revenue, total_cost
+    return devices, total_revenue, total_cost, prepaid_sessions_count
 
 
 def _aggregate_ps_matches(rows):
@@ -352,7 +362,7 @@ def build_report(
     product_cogs = sum(row["cost_piasters"] for row in product_rows)
 
     ps_rows = reports_repo.list_ps_item_rows(conn, order_ids)
-    ps_time_devices, _ps_time_revenue, ps_cogs = _aggregate_ps_items(ps_rows)
+    ps_time_devices, _ps_time_revenue, ps_cogs, prepaid_sessions_count = _aggregate_ps_items(ps_rows)
 
     match_rows = reports_repo.list_ps_match_rows(conn, order_ids)
     match_by_device, match_totals = _aggregate_ps_matches(match_rows)
@@ -412,6 +422,8 @@ def build_report(
         average_per_day_piasters=average_per_day,
         open_orders_count=len(open_orders),
         running_sessions_count=ps_sessions_repo.count_running_sessions(conn),
+        running_prepaid_timers_count=ps_prepaid_timers_repo.count_running_timers(conn),
+        prepaid_sessions_count=prepaid_sessions_count,
         previous_day_open_orders_count=previous_day_open_orders,
         cogs_piasters=cogs,
         gross_profit_piasters=gross_profit,

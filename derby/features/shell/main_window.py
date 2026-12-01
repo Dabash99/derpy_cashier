@@ -24,6 +24,7 @@ from derby.features.inventory.drawer_screen import DrawerScreen
 from derby.features.inventory.inventory_screen import InventoryScreen
 from derby.features.menu.menu_screen import MenuScreen
 from derby.features.playstation.playstation_screen import PlaystationScreen
+from derby.features.playstation.prepaid_alarm_banner import PrepaidAlarmBanner
 from derby.features.pos.pos_screen import PosScreen
 from derby.features.pos.sales_log_screen import SalesLogScreen
 from derby.features.reports.reports_screen import ReportsScreen
@@ -82,6 +83,12 @@ class MainWindow(QMainWindow):
         if permissions.view_reports(user["role"]):
             self._closing_banner = ClosingBannerWidget(conn, user)
             outer_layout.addWidget(self._closing_banner)
+
+        # Visible for every role (not owner-only, unlike the closing
+        # banner above) -- a cashier is exactly who needs to see "وقت
+        # بلايستيشن انتهى" and act on it from whatever screen they are on.
+        self._prepaid_alarm_banner = PrepaidAlarmBanner(conn, user)
+        outer_layout.addWidget(self._prepaid_alarm_banner)
 
         # Qt mirrors a QHBoxLayout's visual order under RTL layoutDirection,
         # so the widget added FIRST lands at the reading-start edge, which is

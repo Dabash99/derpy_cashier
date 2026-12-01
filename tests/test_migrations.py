@@ -423,3 +423,77 @@ def test_migration_8_preserves_phase_7_data(tmp_path):
     assert order["table_id"] == table["id"]
     assert order["label"] is None
     conn.close()
+
+
+def test_migration_19_preserves_devices_sessions_and_matches_from_18(tmp_path):
+    """A cafe already on migration 18 (ماتشات) must keep its ps_devices,
+    ps_sessions, and ps_matches rows untouched when it upgrades to the
+    prepaid-time migration (19) -- the new columns on ps_sessions are
+    nullable/defaulted, and ps_prepaid_timers is a brand new table."""
+    from derby.core.db import ps_devices_repo, ps_matches_repo, ps_sessions_repo
+    from derby.core.utils.time_utils import to_utc_iso, utc_now
+
+    db_path = tmp_path / "upgrade_ps_prepaid.db"
+    conn = connect(db_path)
+    conn.execute("BEGIN")
+    for migration in MIGRATIONS[:18]:
+        migration(conn)
+    conn.execute("PRAGMA user_version = 18")
+    conn.commit()
+
+    owner_id = users_repo.create_user(conn, "Owner", users_repo.ROLE_OWNER, "1234")
+    device = ps_devices_repo.list_devices(conn)[0]
+    ps_devices_repo.set_rates(conn, device["id"], 4000, 6000)
+    order_id = orders_repo.create_order(conn, None, owner_id, device_id=device["id"])
+
+    # ps_sessions_repo.create_session() always targets the CURRENT schema
+    # (it now writes a minimum_waived column migration 19 adds) -- insert
+    # directly against the pre-migration-19 schema instead, same
+    # reasoning as _insert_order_pre_migration_8 above.
+    session_id = conn.execute(
+        "INSERT INTO ps_sessions (device_id, order_id, mode, started_at_utc, rate_snapshot_piasters_per_hour, "
+        "device_name_snapshot, is_final, started_by) VALUES (?, ?, 'single', ?, 4000, ?, 0, ?)",
+        (device["id"], order_id, to_utc_iso(utc_now()), device["name"], owner_id),
+    ).lastrowid
+    match_id = ps_matches_repo.create_match(conn, device["id"], order_id, "single", 2000, device["name"], owner_id)
+    conn.commit()
+
+    run_pending_migrations(conn)  # applies migration 19 on top
+
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+    tables_in_db = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "ps_prepaid_timers" in tables_in_db
+
+    upgraded_session = ps_sessions_repo.get_session(conn, session_id)
+    assert upgraded_session is not None
+    assert upgraded_session["mode"] == "single"
+    assert upgraded_session["is_prepaid"] == 0
+    assert upgraded_session["prepaid_timer_id"] is None
+    assert upgraded_session["minimum_waived"] == 0
+
+    kept_match = conn.execute("SELECT * FROM ps_matches WHERE id = ?", (match_id,)).fetchone()
+    assert kept_match is not None
+    assert kept_match["price_snapshot_piasters"] == 2000
+
+    # A prepaid timer can now be created against the upgraded schema.
+    from derby.core.db import ps_prepaid_timers_repo
+
+    timer_id = ps_prepaid_timers_repo.create_timer(
+        conn, device["id"], "single", device["name"], to_utc_iso(utc_now()), owner_id
+    )
+    assert ps_prepaid_timers_repo.get_timer(conn, timer_id)["status"] == "running"
+    conn.close()
+
+
+def test_migration_19_fresh_db_has_prepaid_table_and_settings(tmp_path):
+    conn = connect(tmp_path / "fresh_ps_prepaid.db")
+    run_pending_migrations(conn)
+
+    from derby.core.db import settings_repo
+
+    tables_in_db = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "ps_prepaid_timers" in tables_in_db
+    assert settings_repo.get(conn, "ps_alarm_sound_enabled") == "1"
+    assert settings_repo.get(conn, "ps_prewarn_minutes") == "5"
+    assert settings_repo.get(conn, "ps_alarm_repeat_seconds") == "10"
+    conn.close()

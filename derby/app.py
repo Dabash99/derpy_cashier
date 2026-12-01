@@ -20,6 +20,7 @@ from derby.core.db import audit_repo, backup_log_repo, settings_repo, users_repo
 from derby.core.db import migrations as migrations_module
 from derby.core.db.connection import connect
 from derby.core.db.migrations import run_pending_migrations
+from derby.core.events import bus
 from derby.core.i18n import ar
 from derby.core.theme import icons
 from derby.core.theme.fonts import CAIRO_FAMILY, load_bundled_fonts
@@ -37,13 +38,24 @@ from derby.features.closing.closing_worker import ClosingWorker
 from derby.features.closing.restore_service import MARKER_FILE_NAME
 from derby.features.expenses import expenses_service
 from derby.features.expenses.recurring_due_dialog import RecurringDueDialog
-from derby.features.playstation.ps_service import run_startup_consistency_check
+from derby.features.playstation import pricing as ps_pricing
+from derby.features.playstation import ps_alarm_sound
+from derby.features.playstation.ps_service import (
+    list_running_prepaid_states,
+    mark_prepaid_prewarned,
+    run_startup_consistency_check,
+)
 from derby.features.pos.orders_service import auto_cancel_empty_open_orders
 from derby.features.shell.idle_filter import IdleTimer
 from derby.features.shell.main_window import MainWindow
 
 SCHEDULER_INTERVAL_MS = 30_000
 EXIT_BACKUP_TIMEOUT_MS = 15_000
+# PlayStation prepaid alarm: a 1-second scheduler, but only while at
+# least one prepaid timer is actually running (see _refresh_prepaid_cache)
+# -- it never queries the database on a plain per-second tick, only pure
+# arithmetic against a cache refreshed on bus.changed/startup.
+PREPAID_SCHEDULER_INTERVAL_MS = 1_000
 
 
 class AppController:
@@ -84,6 +96,15 @@ class AppController:
 
         self._run_closing(trigger="catchup")
 
+        # --- PlayStation prepaid alarm (Part D) -----------------------------
+        self._prepaid_cache = []
+        self._prepaid_prewarned_ids = set()
+        self._prepaid_timer = QTimer(app)
+        self._prepaid_timer.setInterval(PREPAID_SCHEDULER_INTERVAL_MS)
+        self._prepaid_timer.timeout.connect(self._on_prepaid_tick)
+        bus.changed.connect(self._refresh_prepaid_cache)
+        self._refresh_prepaid_cache()
+
     def _on_setup_completed(self) -> None:
         self._auth_stack.setCurrentWidget(self._login_screen)
 
@@ -92,6 +113,7 @@ class AppController:
         self._main_window.lock_requested.connect(self._on_lock_requested)
         self._auth_stack.hide()
         self._main_window.apply_window_mode()
+        self._update_prepaid_banner()
 
         if user["role"] == users_repo.ROLE_OWNER:
             today = expenses_service.today_business_date(self._conn)
@@ -172,6 +194,81 @@ class AppController:
             main_window = self._main_window
             if getattr(main_window, "_closing_banner", None) is not None:
                 main_window._closing_banner.reload()
+
+    # --- PlayStation prepaid alarm (Part D) -----------------------------
+    #
+    # Performance (spec item 8): list_running_prepaid_states() -- the only
+    # DB query here -- runs only on startup and whenever bus.changed
+    # fires (an order/session/prepaid write just committed), never on a
+    # plain per-second tick. The 1-second timer itself only runs while
+    # the cache is non-empty, and every tick does pure arithmetic
+    # (pricing.remaining_and_overtime_seconds) against that cache, with
+    # one tiny DB WRITE only the first time a given timer crosses its
+    # pre-warning threshold (mark_prepaid_prewarned), never per tick.
+
+    def _refresh_prepaid_cache(self) -> None:
+        now = utc_now()
+        self._prepaid_cache = list_running_prepaid_states(self._conn, now)
+        self._prepaid_prewarned_ids = {
+            entry["timer"]["id"] for entry in self._prepaid_cache if entry["timer"]["prewarned_at_utc"] is not None
+        }
+        # Cached here (not re-read every tick below) so a running tick is
+        # pure arithmetic with zero DB access -- a setting change takes
+        # effect from the next refresh (any PS write, or app restart),
+        # which is an acceptable trade-off for "no query per tick".
+        values = settings_repo.get_all(self._conn)
+        self._prepaid_sound_enabled = values.get("ps_alarm_sound_enabled", "1") == "1"
+        self._prepaid_prewarn_minutes = int(values.get("ps_prewarn_minutes") or "5")
+        self._prepaid_repeat_seconds = max(1, int(values.get("ps_alarm_repeat_seconds") or "10"))
+        if self._prepaid_cache and not self._prepaid_timer.isActive():
+            self._prepaid_timer.start()
+        elif not self._prepaid_cache and self._prepaid_timer.isActive():
+            self._prepaid_timer.stop()
+        self._update_prepaid_banner()
+
+    def _on_prepaid_tick(self) -> None:
+        now = utc_now()
+        sound_enabled = self._prepaid_sound_enabled
+        prewarn_minutes = self._prepaid_prewarn_minutes
+        repeat_seconds = self._prepaid_repeat_seconds
+
+        for entry in self._prepaid_cache:
+            timer_id = entry["timer"]["id"]
+            remaining_seconds, overtime_seconds = ps_pricing.remaining_and_overtime_seconds(
+                entry["started_at"], entry["planned_minutes"], now
+            )
+            if remaining_seconds > 0:
+                if (
+                    timer_id not in self._prepaid_prewarned_ids
+                    and prewarn_minutes > 0
+                    and remaining_seconds <= prewarn_minutes * 60
+                ):
+                    self._prepaid_prewarned_ids.add(timer_id)
+                    if sound_enabled:
+                        ps_alarm_sound.play_prewarn()
+                    mark_prepaid_prewarned(self._conn, timer_id, now)
+            elif not entry["is_acknowledged"] and sound_enabled and overtime_seconds % repeat_seconds == 0:
+                ps_alarm_sound.play_alarm()
+
+        self._update_prepaid_banner()
+
+    def _update_prepaid_banner(self) -> None:
+        if self._main_window is None:
+            return
+        banner = getattr(self._main_window, "_prepaid_alarm_banner", None)
+        if banner is None:
+            return
+        now = utc_now()
+        alarming = []
+        for entry in self._prepaid_cache:
+            if entry["is_acknowledged"]:
+                continue
+            remaining_seconds, _overtime = ps_pricing.remaining_and_overtime_seconds(
+                entry["started_at"], entry["planned_minutes"], now
+            )
+            if remaining_seconds <= 0:
+                alarming.append({"device_id": entry["device_id"], "device_name": entry["device_name"]})
+        banner.set_alarming_devices(alarming)
 
     # --- exit-time backup safety net ------------------------------------
 

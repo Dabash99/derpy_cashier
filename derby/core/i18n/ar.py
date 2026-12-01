@@ -408,6 +408,44 @@ PS_ADJUST_START_ERROR_FUTURE = "لا يمكن أن يكون وقت البدء ف
 PS_ADJUST_START_ERROR_TOO_OLD = "لا يمكن أن يكون وقت البدء أكثر من ١٢ ساعة قبل الآن"
 PS_ADJUST_START_ERROR_FORMAT = "من فضلك اكتب الوقت بصيغة س:د"
 
+# --- دفع مقدم (prepaid time) + منبه (alarm) ---------------------------------
+PS_PREPAID_START_BUTTON = "ابدأ بمبلغ مدفوع"
+PS_PREPAID_DIALOG_TITLE = "دفع مقدم"
+PS_PREPAID_EXTEND_DIALOG_TITLE = "تمديد بمبلغ"
+PS_PREPAID_MODE_LABEL = "الوضع"
+PS_PREPAID_AMOUNT_LABEL = "المبلغ (جنيه)"
+PS_PREPAID_PAYMENT_METHOD_LABEL = "طريقة الدفع"
+PS_PREPAID_PAYMENT_CASH_LABEL = "نقدي"
+PS_PREPAID_PAYMENT_INSTAPAY_LABEL = "إنستاباي"
+PS_PREPAID_PREVIEW_LABEL = "= {minutes} دقيقة ({rate}/ساعة)"
+PS_PREPAID_CONFIRM_BUTTON = "تأكيد"
+PS_PREPAID_ERROR_TOO_SMALL = "المبلغ لا يكفي لدقيقة واحدة على الأقل"
+PS_PREPAID_ERROR_BELOW_MINIMUM_HINT = "هذا المبلغ أقل من أقل مدة محسوبة ({minutes} دقيقة) -- يحتاج موافقة صاحب الكافيه"
+PS_PREPAID_LINE_NAME = "دفع مقدم - {device} ({mode})"
+PS_PREPAID_LINE_NOTE = "دفع مقدم - {device} - {mode} — {minutes} دقيقة — {amount}"
+PS_PREPAID_EXTEND_LINE_NAME = "تمديد دفع مقدم - {device} ({mode})"
+PS_PREPAID_EXTEND_LINE_NOTE = "تمديد دفع مقدم - {device} - {mode} — {minutes} دقيقة — {amount}"
+PS_PREPAID_ORDER_LABEL = "دفع مقدم بلاي ستيشن"
+
+PS_PREPAID_STATE_RUNNING = "دفع مقدم ({mode})"
+PS_PREPAID_STATE_EXPIRED = "انتهى الوقت"
+PS_PREPAID_REMAINING_LABEL = "متبقي: {time}"
+PS_PREPAID_OVERTIME_LABEL = "تجاوز: +{time}"
+PS_PREPAID_ACK_BUTTON = "تم"
+PS_PREPAID_STOP_BUTTON = "إنهاء الجلسة"
+PS_PREPAID_EXTEND_BUTTON = "تمديد بمبلغ"
+PS_PREPAID_CONVERT_BUTTON = "كمّل بالساعة"
+
+PS_PREPAID_ALARM_BANNER_TEXT = "انتهى وقت بلاي ستيشن {device}"
+
+SETTINGS_PS_ALARM_SOUND_LABEL = "تنبيه صوتي عند انتهاء الدفع المقدم"
+SETTINGS_PS_PREWARN_MINUTES_LABEL = "تنبيه قبل الانتهاء بـ (دقيقة، صفر = تعطيل)"
+SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL = "تكرار صوت المنبه كل (ثانية)"
+
+CLOSING_PREPAID_RUNNING_WARNING = "⏱ فيه {count} عداد دفع مقدم شغال"
+
+REPORTS_PS_PREPAID_COUNT_LABEL = "عدد جلسات الدفع المقدم: {count}"
+
 # --- Expenses ------------------------------------------------------------
 EXPENSES_TITLE = "المصروفات"
 EXPENSES_MONTH_LABEL = "الشهر"

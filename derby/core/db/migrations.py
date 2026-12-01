@@ -1155,6 +1155,88 @@ def _migration_0018_ps_matches(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items (order_id)")
 
 
+def _migration_0019_ps_prepaid(conn: sqlite3.Connection) -> None:
+    """PlayStation prepaid time (دفع مقدم + منبه): the customer pays a
+    fixed amount up front, it is converted to minutes at the device's
+    current hourly rate, and a countdown + alarm run from then on.
+
+    Design (see docs in ps_service.py / orders_repo.py for the full
+    reasoning):
+
+    - A prepaid "timer" (one per device, while active) lives in its own
+      new ps_prepaid_timers table, NOT in ps_sessions -- ps_sessions'
+      "one running session per device" unique index means a running row
+      there signals "the device is busy with an HOURLY session", which
+      must stay true independent of a prepaid timer. ps_prepaid_timers
+      gets its own, parallel one-running-per-device unique index instead.
+    - Each MONEY EVENT on a prepaid timer (the initial start, or a later
+      "تمديد بمبلغ" extension) is billed as its own fully-paid order,
+      created directly with status='paid' (see orders_repo.
+      create_order_paid) so it never touches status='open' and therefore
+      never collides with idx_orders_one_open_per_device -- the device's
+      normal drinks/matches tab (if any) stays completely separate and
+      still payable on its own.
+    - That paid order's one line is kind='ps_time' (no CHECK widening
+      needed) with its OWN new, terminal ps_sessions row: started_at_utc
+      == stopped_at_utc == the event's timestamp, is_final=1,
+      actual_minutes = billed_minutes = exactly the minutes that event
+      bought. This is what makes every existing ps_time reports/cost
+      query (reports_repo.list_ps_item_rows, stock_service.
+      apply_sale_deductions' _ps_item_cost, ...) pick up prepaid revenue
+      and "hours = minutes sold" automatically, with NO changes to any
+      of them: each event is its own row, so summing per-row (as those
+      queries already do) is correct instead of double-counting a
+      timer's cumulative total on every extension.
+    - ps_sessions.minimum_waived (new column) lets "كمّل بالساعة" (convert
+      to hourly) start a normal running ps_sessions row that skips the
+      per-visit minimum top-up -- the prepaid part already satisfied it.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_prepaid_timers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id INTEGER NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('single', 'multi')),
+            device_name_snapshot TEXT NOT NULL,
+            started_at_utc TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('running', 'stopped')) DEFAULT 'running',
+            ended_reason TEXT CHECK (ended_reason IN ('stopped_early', 'converted', 'voided') OR ended_reason IS NULL),
+            prewarned_at_utc TEXT,
+            alarm_acknowledged_at_utc TEXT,
+            stopped_at_utc TEXT,
+            stopped_by INTEGER,
+            started_by INTEGER NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            FOREIGN KEY (device_id) REFERENCES ps_devices (id),
+            FOREIGN KEY (started_by) REFERENCES users (id),
+            FOREIGN KEY (stopped_by) REFERENCES users (id)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_prepaid_timers_device_id ON ps_prepaid_timers (device_id)")
+    # Only one running prepaid timer per device at a time -- the prepaid
+    # analogue of idx_ps_sessions_one_running_per_device above.
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_ps_prepaid_timers_one_running_per_device "
+        "ON ps_prepaid_timers (device_id) WHERE status = 'running'"
+    )
+    conn.execute("ALTER TABLE ps_sessions ADD COLUMN is_prepaid INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE ps_sessions ADD COLUMN prepaid_timer_id INTEGER REFERENCES ps_prepaid_timers (id)")
+    conn.execute(
+        "ALTER TABLE ps_sessions ADD COLUMN prepaid_event_kind TEXT CHECK (prepaid_event_kind IN ('start', 'extend'))"
+    )
+    conn.execute("ALTER TABLE ps_sessions ADD COLUMN minimum_waived INTEGER NOT NULL DEFAULT 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_sessions_prepaid_timer_id ON ps_sessions (prepaid_timer_id)")
+
+    for key, value in (
+        ("ps_alarm_sound_enabled", "1"),
+        ("ps_prewarn_minutes", "5"),
+        ("ps_alarm_repeat_seconds", "10"),
+        ("ps_prepaid_last_mode", "single"),
+    ):
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (key, value))
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0001_initial,
     _migration_0002_menu,
@@ -1174,6 +1256,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0016_extras,
     _migration_0017_window_fullscreen,
     _migration_0018_ps_matches,
+    _migration_0019_ps_prepaid,
 ]
 
 

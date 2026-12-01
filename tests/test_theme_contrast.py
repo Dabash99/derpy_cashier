@@ -54,6 +54,8 @@ TEXT_BACKGROUND_PAIRS = [
     ("error label on card surface", tokens.DANGER, tokens.SURFACE),
     ("badge text on badge fill", tokens.TEXT_ON_AMBER, tokens.AMBER_100),
     ("ghost button text on content background", tokens.GHOST_TEXT, tokens.BACKGROUND),
+    ("body text on prepaid-alarm card", tokens.TEXT_PRIMARY, tokens.DANGER_TINT),
+    ("error label on prepaid-alarm card", tokens.DANGER, tokens.DANGER_TINT),
 ]
 
 

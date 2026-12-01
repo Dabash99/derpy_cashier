@@ -18,6 +18,7 @@ from PySide2.QtWidgets import (
 
 from derby.core import audit_service
 from derby.core.db import settings_repo
+from derby.core.events import bus
 from derby.core.i18n import ar
 
 _CLOSE_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -27,6 +28,9 @@ _AUDITED_KEYS = (
     ("ps_min_minutes", ar.SETTINGS_PS_MIN_MINUTES_LABEL),
     ("rounding_step_egp", ar.SETTINGS_ROUNDING_STEP_LABEL),
     ("auto_lock_minutes", ar.SETTINGS_AUTO_LOCK_LABEL),
+    ("ps_alarm_sound_enabled", ar.SETTINGS_PS_ALARM_SOUND_LABEL),
+    ("ps_prewarn_minutes", ar.SETTINGS_PS_PREWARN_MINUTES_LABEL),
+    ("ps_alarm_repeat_seconds", ar.SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL),
 )
 
 
@@ -61,6 +65,17 @@ class GeneralSettingsForm(QWidget):
         self._rounding_step_input.setRange(1, 100)
         form.addRow(ar.SETTINGS_ROUNDING_STEP_LABEL, self._rounding_step_input)
 
+        self._ps_alarm_sound_checkbox = QCheckBox(ar.SETTINGS_PS_ALARM_SOUND_LABEL)
+        form.addRow("", self._ps_alarm_sound_checkbox)
+
+        self._ps_prewarn_minutes_input = QSpinBox()
+        self._ps_prewarn_minutes_input.setRange(0, 60)
+        form.addRow(ar.SETTINGS_PS_PREWARN_MINUTES_LABEL, self._ps_prewarn_minutes_input)
+
+        self._ps_alarm_repeat_seconds_input = QSpinBox()
+        self._ps_alarm_repeat_seconds_input.setRange(3, 120)
+        form.addRow(ar.SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL, self._ps_alarm_repeat_seconds_input)
+
         # whatsapp_number and the backup folders moved to the dedicated
         # "النسخ الاحتياطي والإقفال" tab (Phase 7), which has richer
         # validation (Egyptian-number hint, same-drive warning, folder
@@ -94,6 +109,9 @@ class GeneralSettingsForm(QWidget):
         self._ps_min_minutes_input.setValue(int(values["ps_min_minutes"]))
         self._rounding_step_input.setValue(int(values["rounding_step_egp"]))
         self._auto_lock_input.setValue(int(values["auto_lock_minutes"]))
+        self._ps_alarm_sound_checkbox.setChecked(values.get("ps_alarm_sound_enabled", "1") == "1")
+        self._ps_prewarn_minutes_input.setValue(int(values.get("ps_prewarn_minutes") or "5"))
+        self._ps_alarm_repeat_seconds_input.setValue(int(values.get("ps_alarm_repeat_seconds") or "10"))
         # Blocked so re-reading the saved value here (e.g. after an F11
         # toggle elsewhere) does not re-emit fullscreen_toggled and loop
         # back into MainWindow.apply_window_mode() a second time.
@@ -118,6 +136,9 @@ class GeneralSettingsForm(QWidget):
         settings_repo.set_value(self._conn, "ps_min_minutes", str(self._ps_min_minutes_input.value()))
         settings_repo.set_value(self._conn, "rounding_step_egp", str(self._rounding_step_input.value()))
         settings_repo.set_value(self._conn, "auto_lock_minutes", str(self._auto_lock_input.value()))
+        settings_repo.set_value(self._conn, "ps_alarm_sound_enabled", "1" if self._ps_alarm_sound_checkbox.isChecked() else "0")
+        settings_repo.set_value(self._conn, "ps_prewarn_minutes", str(self._ps_prewarn_minutes_input.value()))
+        settings_repo.set_value(self._conn, "ps_alarm_repeat_seconds", str(self._ps_alarm_repeat_seconds_input.value()))
         after = settings_repo.get_all(self._conn)
 
         changed = {key: {"before": before[key], "after": after[key]} for key, _label in _AUDITED_KEYS if before.get(key) != after.get(key)}
@@ -127,6 +148,12 @@ class GeneralSettingsForm(QWidget):
                 summary_ar="تغيير إعدادات عامة: {0}".format(", ".join(changed.keys())),
                 details=changed,
             )
+            if any(key.startswith("ps_alarm_") or key == "ps_prewarn_minutes" for key in changed):
+                # AppController's prepaid scheduler only re-reads these on
+                # bus.changed (never on its own per-second tick, see
+                # app.py) -- nudge it now instead of waiting for the next
+                # unrelated PlayStation write.
+                bus.notify()
 
         self._error_label.setText("")
         self.saved.emit()

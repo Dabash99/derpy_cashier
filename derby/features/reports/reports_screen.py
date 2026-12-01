@@ -144,6 +144,8 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
         content_layout.addWidget(self._ps_share_label)
         self._ps_match_total_label = QLabel("")
         content_layout.addWidget(self._ps_match_total_label)
+        self._ps_prepaid_count_label = QLabel("")
+        content_layout.addWidget(self._ps_prepaid_count_label)
 
         self._expenses_section = self._add_section(
             content_layout, ar.REPORTS_EXPENSES_BY_CATEGORY_TITLE, [ar.REPORTS_COLUMN_CATEGORY, ar.REPORTS_COLUMN_TOTAL]
@@ -360,6 +362,9 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
                 multi_revenue=format_egp(report.match_multi_revenue_piasters_total),
                 total=format_egp(report.match_revenue_total_piasters),
             )
+        )
+        self._ps_prepaid_count_label.setText(
+            ar.REPORTS_PS_PREPAID_COUNT_LABEL.format(count=report.prepaid_sessions_count)
         )
         self._expenses_section.fill([[c.category, format_egp(c.total_piasters)] for c in report.expenses_by_category])
         self._per_day_section.fill(

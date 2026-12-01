@@ -65,7 +65,21 @@ class SettingsScreen(QWidget):
         self._extras_panel = _ExtrasPanel(conn, user)
         self._general_form.saved.connect(self._update_panel.reload)
 
-        tabs.addTab(self._general_form, ar.SETTINGS_TAB_GENERAL)
+        # The General tab has grown past what fits without scrolling at
+        # the app's minimum window size (1024x680, see tests/
+        # test_ui_sweep.py) -- a QScrollArea around it, same pattern as
+        # _ExtrasPanel above, keeps every row at its own natural height
+        # instead of QFormLayout silently squeezing (and overlapping)
+        # rows into whatever fixed height the tab happened to have.
+        # self._general_form stays the plain form widget itself (not the
+        # scroll area) -- other code (MainWindow, _update_panel.reload)
+        # reaches into it directly.
+        general_scroll_area = QScrollArea()
+        general_scroll_area.setWidgetResizable(True)
+        general_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        general_scroll_area.setWidget(self._general_form)
+
+        tabs.addTab(general_scroll_area, ar.SETTINGS_TAB_GENERAL)
         tabs.addTab(self._users_widget, ar.SETTINGS_TAB_USERS)
         tabs.addTab(self._update_panel, ar.SETTINGS_TAB_UPDATES)
         tabs.addTab(self._backup_closing_panel, ar.CLOSING_SETTINGS_TAB)

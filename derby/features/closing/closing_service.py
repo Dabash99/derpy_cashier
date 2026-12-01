@@ -169,6 +169,7 @@ def close_or_rebuild_day(
         backup_status_line=backup_status_line,
         low_stock_count=low_stock_count,
         drawer_count_difference_piasters=drawer_count_difference,
+        running_prepaid_timers_count=day_report.running_prepaid_timers_count,
     )
     profit = day_report.net_sales_piasters - day_report.expenses_total_piasters
 

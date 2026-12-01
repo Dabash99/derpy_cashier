@@ -36,6 +36,40 @@ def create_order(
     return cursor.lastrowid
 
 
+def create_order_paid(
+    conn: sqlite3.Connection,
+    device_id: int,
+    opened_by: int,
+    invoice_no: int,
+    business_date: str,
+    payment_method: str,
+    subtotal_piasters: int,
+    total_piasters: int,
+    label: Optional[str] = None,
+    commit: bool = True,
+) -> int:
+    """Creates an order that is ALREADY paid, in one INSERT -- status goes
+    straight to 'paid', never through 'open'. Used for a PlayStation
+    prepaid invoice (see ps_service.start_prepaid_session/
+    extend_prepaid_session): that invoice must never collide with
+    idx_orders_one_open_per_device, which only indexes rows WHERE status
+    = 'open' -- a device can already have its own separate open drinks/
+    matches order at the very same time, and this never touches it."""
+    now = to_utc_iso(utc_now())
+    cursor = conn.execute(
+        """
+        INSERT INTO orders (
+            table_id, device_id, status, opened_at_utc, opened_by, paid_at_utc, paid_by,
+            business_date, subtotal_piasters, discount_piasters, total_piasters, payment_method, label, invoice_no
+        ) VALUES (NULL, ?, 'paid', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+        """,
+        (device_id, now, opened_by, now, opened_by, business_date, subtotal_piasters, total_piasters, payment_method, label, invoice_no),
+    )
+    if commit:
+        conn.commit()
+    return cursor.lastrowid
+
+
 def set_label(conn: sqlite3.Connection, order_id: int, label: Optional[str], commit: bool = True) -> None:
     conn.execute("UPDATE orders SET label = ? WHERE id = ?", (label, order_id))
     if commit:
@@ -321,6 +355,20 @@ def update_item_qty(conn: sqlite3.Connection, item_id: int, qty: int, line_total
         "UPDATE order_items SET qty = ?, line_total_piasters = ? WHERE id = ?",
         (qty, line_total_piasters, item_id),
     )
+    if commit:
+        conn.commit()
+
+
+def link_ps_session(conn: sqlite3.Connection, item_id: int, ps_session_id: int, commit: bool = True) -> None:
+    """PlayStation prepaid time only: the order_item and its ps_sessions
+    row are created back-to-back inside the SAME transaction (see
+    ps_service._create_prepaid_event), each needing the other's id --
+    the item is inserted first (ps_session_id unknown yet), then the
+    session (with order_item_id already known), then this links the
+    item back to it. A normal (hourly) ps_time line never needs this: it
+    is created with ps_session_id already known, since its session
+    exists well before the line does."""
+    conn.execute("UPDATE order_items SET ps_session_id = ? WHERE id = ?", (ps_session_id, item_id))
     if commit:
         conn.commit()
 

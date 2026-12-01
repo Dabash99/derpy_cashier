@@ -72,3 +72,9 @@ class CreditNotAllowedError(OrderError):
 class CreditLimitExceededError(OrderError):
     """The sale would push the customer's balance past their credit limit
     without owner PIN approval."""
+
+
+class InvalidPrepaidAmountError(OrderError):
+    """A PlayStation prepaid amount that cannot buy even 1 minute at the
+    device's current rate -- rejected outright, never approvable (unlike
+    the per-visit minimum, which an owner/PIN can override)."""

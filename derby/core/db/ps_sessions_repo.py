@@ -22,20 +22,87 @@ def create_session(
     rate_snapshot_piasters_per_hour: int,
     device_name_snapshot: str,
     started_by: int,
+    minimum_waived: bool = False,
     commit: bool = True,
 ) -> int:
     cursor = conn.execute(
         """
         INSERT INTO ps_sessions (
             device_id, order_id, mode, started_at_utc, rate_snapshot_piasters_per_hour,
-            device_name_snapshot, is_final, started_by
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+            device_name_snapshot, is_final, started_by, minimum_waived
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
         """,
-        (device_id, order_id, mode, started_at_utc, rate_snapshot_piasters_per_hour, device_name_snapshot, started_by),
+        (
+            device_id, order_id, mode, started_at_utc, rate_snapshot_piasters_per_hour, device_name_snapshot,
+            started_by, 1 if minimum_waived else 0,
+        ),
     )
     if commit:
         conn.commit()
     return cursor.lastrowid
+
+
+def create_prepaid_event(
+    conn: sqlite3.Connection,
+    device_id: int,
+    order_id: int,
+    mode: str,
+    at_utc: str,
+    rate_snapshot_piasters_per_hour: int,
+    device_name_snapshot: str,
+    minutes: int,
+    price_piasters: int,
+    order_item_id: int,
+    user_id: int,
+    prepaid_timer_id: int,
+    prepaid_event_kind: str,
+    commit: bool = True,
+) -> int:
+    """A prepaid "دفع مقدم" billing event (the initial start, or a later
+    extension): a terminal ps_sessions row -- started_at_utc == stopped_
+    at_utc == `at_utc`, is_final=1, actual_minutes == billed_minutes ==
+    exactly the minutes this one event bought -- so every existing
+    ps_time reports/cost query (keyed off actual_minutes/billed_minutes
+    per ROW) picks it up correctly with no changes, and summing several
+    events for the same timer never double-counts (see migration 19's
+    docstring)."""
+    cursor = conn.execute(
+        """
+        INSERT INTO ps_sessions (
+            device_id, order_id, mode, started_at_utc, stopped_at_utc, rate_snapshot_piasters_per_hour,
+            device_name_snapshot, actual_minutes, billed_minutes, price_piasters, order_item_id, is_final,
+            started_by, stopped_by, is_prepaid, prepaid_timer_id, prepaid_event_kind
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, ?)
+        """,
+        (
+            device_id, order_id, mode, at_utc, at_utc, rate_snapshot_piasters_per_hour, device_name_snapshot,
+            minutes, minutes, price_piasters, order_item_id, user_id, user_id, prepaid_timer_id, prepaid_event_kind,
+        ),
+    )
+    if commit:
+        conn.commit()
+    return cursor.lastrowid
+
+
+def sum_minutes_for_prepaid_timer(conn: sqlite3.Connection, prepaid_timer_id: int) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(actual_minutes), 0) AS total FROM ps_sessions WHERE prepaid_timer_id = ?",
+        (prepaid_timer_id,),
+    ).fetchone()
+    return row["total"]
+
+
+def sum_amount_for_prepaid_timer(conn: sqlite3.Connection, prepaid_timer_id: int) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(price_piasters), 0) AS total FROM ps_sessions WHERE prepaid_timer_id = ?",
+        (prepaid_timer_id,),
+    ).fetchone()
+    return row["total"]
+
+
+def get_prepaid_timer_for_session(conn: sqlite3.Connection, session_id: int) -> Optional[int]:
+    row = conn.execute("SELECT prepaid_timer_id FROM ps_sessions WHERE id = ?", (session_id,)).fetchone()
+    return row["prepaid_timer_id"] if row is not None else None
 
 
 def get_session(conn: sqlite3.Connection, session_id: int) -> Optional[sqlite3.Row]:
@@ -126,6 +193,12 @@ def list_running_sessions(conn: sqlite3.Connection) -> List[sqlite3.Row]:
 
 
 def list_stopped_sessions_without_order_item(conn: sqlite3.Connection) -> List[sqlite3.Row]:
+    # is_prepaid rows are excluded: they are always created with their
+    # order_item_id set in the SAME atomic transaction as the row itself
+    # (see ps_service._create_prepaid_event), so one can only ever appear
+    # here from a situation this startup repair's own logic cannot
+    # handle anyway (it would recompute a price via the hourly rate/
+    # rounding step, not the flat amount the customer actually paid).
     return conn.execute(
-        "SELECT * FROM ps_sessions WHERE stopped_at_utc IS NOT NULL AND order_item_id IS NULL ORDER BY id"
+        "SELECT * FROM ps_sessions WHERE stopped_at_utc IS NOT NULL AND order_item_id IS NULL AND is_prepaid = 0 ORDER BY id"
     ).fetchall()

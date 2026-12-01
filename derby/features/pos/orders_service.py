@@ -19,6 +19,7 @@ from derby.core.db import (
     drawer_repo,
     orders_repo,
     products_repo,
+    ps_prepaid_timers_repo,
     ps_sessions_repo,
     settings_repo,
     shifts_repo,
@@ -96,6 +97,13 @@ def auto_cancel_empty_open_orders(conn: sqlite3.Connection, actor_user_id: Optio
         if orders_repo.list_order_items(conn, order["id"]):
             continue
         if order["device_id"] is not None and ps_sessions_repo.get_running_session(conn, order["device_id"]) is not None:
+            continue
+        if order["device_id"] is not None and ps_prepaid_timers_repo.get_running_timer(conn, order["device_id"]) is not None:
+            # A prepaid timer never attaches to THIS order (it bills its
+            # own, separate, already-paid invoice) -- but the cashier may
+            # have opened this empty tab in anticipation of drinks while
+            # the countdown runs, so it is left alone too, same as a
+            # running hourly session above.
             continue
         try:
             orders_repo.mark_order_cancelled(conn, order["id"], commit=False)
@@ -391,6 +399,24 @@ def pay(conn: sqlite3.Connection, order_id: int, payment_method: str, requesting
     return orders_repo.get_order(conn, order_id)
 
 
+def _running_prepaid_timer_id_for_order(conn: sqlite3.Connection, order_id: int) -> Optional[int]:
+    """If this order is (or contains) a PlayStation prepaid "دفع مقدم"
+    billing event whose timer is still RUNNING, returns that timer's id
+    -- used only by void() below, to stop+void the timer as part of
+    voiding its invoice. A prepaid order always has exactly one ps_time
+    line (see ps_service._create_prepaid_event); a normal order never
+    does (its ps_time line, if any, is never is_prepaid)."""
+    for item in orders_repo.list_order_items(conn, order_id):
+        if item["kind"] != "ps_time" or item["ps_session_id"] is None:
+            continue
+        session = ps_sessions_repo.get_session(conn, item["ps_session_id"])
+        if session is not None and session["is_prepaid"] and session["prepaid_timer_id"] is not None:
+            timer = ps_prepaid_timers_repo.get_timer(conn, session["prepaid_timer_id"])
+            if timer is not None and timer["status"] == "running":
+                return timer["id"]
+    return None
+
+
 def void(conn: sqlite3.Connection, order_id: int, reason: str, requesting_user: sqlite3.Row) -> sqlite3.Row:
     if requesting_user["role"] != users_repo.ROLE_OWNER:
         audit_service.log(
@@ -406,6 +432,8 @@ def void(conn: sqlite3.Connection, order_id: int, reason: str, requesting_user: 
     if order["status"] != "paid":
         raise InvalidTransitionError("order {0} is not paid (status={1})".format(order_id, order["status"]))
 
+    prepaid_timer_id = _running_prepaid_timer_id_for_order(conn, order_id)
+
     try:
         stock_service.reverse_sale_deductions(conn, order_id, requesting_user["id"])
         orders_repo.mark_order_void(conn, order_id, requesting_user["id"], reason, commit=False)
@@ -415,6 +443,19 @@ def void(conn: sqlite3.Connection, order_id: int, reason: str, requesting_user: 
             )
 
             customer_service.reverse_credit_sale_on_void(conn, order, requesting_user, commit=False)
+        if prepaid_timer_id is not None:
+            # The whole timer stops (not just this one billing event) --
+            # voiding its invoice means the device is no longer paid-for,
+            # so the countdown/alarm must stop too; see the Part D report
+            # for why a partial (extension-only) void is out of scope.
+            ps_prepaid_timers_repo.mark_stopped(
+                conn, prepaid_timer_id, ps_prepaid_timers_repo.ENDED_VOIDED, requesting_user["id"], commit=False
+            )
+            if order["payment_method"] == "cash":
+                drawer_repo.create_entry(
+                    conn, drawer_repo.TYPE_REFUND, -order["total_piasters"], ref_type="order", ref_id=order_id,
+                    user_id=requesting_user["id"], shift_id=order["shift_id"], commit=False,
+                )
         conn.commit()
     except Exception:
         conn.rollback()
@@ -426,6 +467,13 @@ def void(conn: sqlite3.Connection, order_id: int, reason: str, requesting_user: 
             summary_ar="عكس بيع بالآجل بسبب إبطال فاتورة #{0}".format(order_id),
             details={"order_id": order_id, "amount_piasters": order["total_piasters"]},
             severity=audit_service.SEVERITY_WARNING,
+        )
+    if prepaid_timer_id is not None:
+        audit_service.log(
+            conn, "ps_prepaid_voided", user=requesting_user, entity_type="ps_prepaid_timer", entity_id=prepaid_timer_id,
+            summary_ar="إبطال فاتورة دفع مقدم بلايستيشن #{0}".format(order_id),
+            details={"order_id": order_id, "timer_id": prepaid_timer_id, "amount_piasters": order["total_piasters"]},
+            severity=audit_service.SEVERITY_CRITICAL,
         )
     audit_service.log(
         conn, "order_voided", user=requesting_user, entity_type="order", entity_id=order_id,
@@ -455,6 +503,10 @@ def move_order(
 
     if order["device_id"] is not None and ps_sessions_repo.get_running_session(conn, order["device_id"]) is not None:
         raise SessionRunningError("device {0} has a running session -- stop it before moving".format(order["device_id"]))
+    if order["device_id"] is not None and ps_prepaid_timers_repo.get_running_timer(conn, order["device_id"]) is not None:
+        raise SessionRunningError(
+            "device {0} has a running prepaid timer -- stop/extend/convert it before moving".format(order["device_id"])
+        )
 
     if target_table_id is not None:
         busy_order = orders_repo.get_open_order_for_table(conn, target_table_id)
@@ -464,6 +516,12 @@ def move_order(
         busy_order = orders_repo.get_open_order_for_device(conn, target_device_id)
         if busy_order is not None and busy_order["id"] != order_id:
             raise DeviceBusyError("device {0} already has an open order".format(target_device_id))
+        # A device with a running prepaid timer can have NO open order at
+        # all (its invoice is its own separate, already-paid order -- see
+        # orders_repo.create_order_paid), so the open-order check above
+        # alone would miss it; the device is still physically busy.
+        if ps_prepaid_timers_repo.get_running_timer(conn, target_device_id) is not None:
+            raise DeviceBusyError("device {0} has a running prepaid timer".format(target_device_id))
 
     from_table_id = order["table_id"]
     from_device_id = order["device_id"]

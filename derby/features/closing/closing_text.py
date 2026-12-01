@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import List, Optional
 
+from derby.core.i18n import ar
 from derby.core.utils.money import format_egp
 from derby.features.reports.report_service import ReportResult
 
@@ -111,10 +112,17 @@ def _warnings_section(
     backup_status_line: Optional[str],
     low_stock_count: int = 0,
     drawer_count_difference_piasters: Optional[int] = None,
+    running_prepaid_timers_count: int = 0,
 ) -> Optional[str]:
     lines = []
     if open_orders_count or running_sessions_count:
         lines.append("⚠️ لسه فيه {0} طلب مفتوح و{1} جلسة بلاي ستيشن شغالة".format(open_orders_count, running_sessions_count))
+    if running_prepaid_timers_count:
+        # Kept as its own line, separate from the "forgot to stop an
+        # hourly session" warning above -- a running prepaid timer is
+        # normal/expected (the customer may still be playing), not
+        # necessarily something the cashier forgot about.
+        lines.append(ar.CLOSING_PREPAID_RUNNING_WARNING.format(count=running_prepaid_timers_count))
     if previous_day_names:
         shown = previous_day_names[:_MAX_PREVIOUS_DAY_NAMES]
         lines.append("⚠️ من يوم سابق: {0}".format("، ".join(shown)))
@@ -145,6 +153,7 @@ def build_closing_text(
     backup_status_line: Optional[str] = None,
     low_stock_count: int = 0,
     drawer_count_difference_piasters: Optional[int] = None,
+    running_prepaid_timers_count: int = 0,
     max_length: int = TARGET_LENGTH,
 ) -> str:
     previous_day_names = previous_day_names or []
@@ -158,6 +167,7 @@ def build_closing_text(
         warnings = _warnings_section(
             open_orders_count, running_sessions_count, previous_day_names, backup_status_line,
             low_stock_count=low_stock_count, drawer_count_difference_piasters=drawer_count_difference_piasters,
+            running_prepaid_timers_count=running_prepaid_timers_count,
         )
         if warnings:
             blocks.append(warnings)

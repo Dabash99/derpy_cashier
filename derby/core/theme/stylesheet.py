@@ -208,6 +208,14 @@ def build_stylesheet() -> str:
         border-radius: {radius_lg}px;
     }}
 
+    /* PlayStation prepaid alarm: flashed on/off by the screen's own
+       1-second timer (see playstation_screen.py) -- color is paired with
+       the card's own text/buttons, never used alone to convey state. */
+    QFrame[variant="card"][prepaidAlarm="true"] {{
+        background-color: {danger_tint};
+        border: 2px solid {danger};
+    }}
+
     /* ---- Home screen: open-order cards (Phase 10) ---------------------- */
 
     QFrame[variant="openOrderCard"] {{
@@ -424,6 +432,7 @@ def build_stylesheet() -> str:
         ghost_border=tokens.GHOST_BORDER,
         danger=tokens.DANGER,
         danger_pressed=tokens.DANGER_PRESSED,
+        danger_tint=tokens.DANGER_TINT,
         success=tokens.SUCCESS,
         warning=tokens.WARNING,
         disabled_fill=tokens.DISABLED_FILL,

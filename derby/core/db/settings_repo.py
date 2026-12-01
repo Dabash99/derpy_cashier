@@ -48,6 +48,11 @@ DEFAULTS: Dict[str, str] = {
     "whatsapp_method": "",
     "last_exit_backup_utc": "",
     "app_first_run_date": "",
+    # PlayStation prepaid time + alarm (Part D).
+    "ps_alarm_sound_enabled": "1",
+    "ps_prewarn_minutes": "5",
+    "ps_alarm_repeat_seconds": "10",
+    "ps_prepaid_last_mode": "single",
 }
 
 
