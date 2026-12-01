@@ -11,7 +11,7 @@
 كل شيء الآن في مستودع واحد: **`Dabash99/derpy_cashier`** (هذا المستودع)،
 **عام (Public)** بقرار صاحب المشروع. داخله:
 
-- **فرع `master`** — الكود المصدري الكامل.
+- **فرع `main`** — الكود المصدري الكامل.
 - **فرع orphan باسم `releases`** — لا يحتوي **أي كود مصدري إطلاقًا**،
   فقط ثلاثة ملفات: `version.json`، `README.md`، `releases-history.json`.
   هذا هو الفرع الذي يقرأه البرنامج عند الضغط على "فحص التحديثات".
@@ -19,7 +19,7 @@
   يحمل مرفقَين (Assets): المثبّت `Derby-Setup-<ver>.exe` و
   `SHA256SUMS.txt`.
 
-**تذكير دائم مهم**: تاريخ Git لفرع `master` يحتوي على بيانات قائمة
+**تذكير دائم مهم**: تاريخ Git لفرع `main` يحتوي على بيانات قائمة
 حقيقية (صور منتجات + أسعار) اتضافت في الكوميت `00edea1` ثم أُزيلت من
 التتبّع بكوميت لاحق (`38ddf3c`) — لكنها **لسه موجودة بالكامل في تاريخ
 Git** لأنه ما تم تنظيفه (rewrite). بما أن المستودع عام الآن، هذه
@@ -44,7 +44,7 @@ Git** لأنه ما تم تنظيفه (rewrite). بما أن المستودع ع
 
 `release.bat` (في جذر المشروع) هو الغلاف الموصى به لكل ما يلي في هذا
 الملف: يسأل عن رقم الإصدار الجديد، يرفعه في كل مكان، يبني التطبيق
-والمثبّت، ينشر GitHub Release، ويدفع (`push`) كل الكوميتات لـ `master`
+والمثبّت، ينشر GitHub Release، ويدفع (`push`) كل الكوميتات لـ `main`
 — في أمر واحد:
 
 ```bat
@@ -236,7 +236,7 @@ this same repo.
 `release.bat` (project root) is the recommended single command for
 everything below: it prompts for the new version, bumps it everywhere,
 builds the app and installer, publishes the GitHub Release, and pushes
-every commit to `master`. `release.bat 1.3.0 /y` runs unattended;
+every commit to `main`. `release.bat 1.3.0 /y` runs unattended;
 `/dry-run` builds and verifies the installer without publishing,
 committing, or pushing, and restores every file it touched. It locates
 the 32-bit `venv32` interpreter itself and refuses to run under any

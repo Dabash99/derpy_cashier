@@ -1,7 +1,7 @@
 @echo off
 rem One command for a full Derby release: tools\release.py asks for the
 rem new version, bumps it everywhere, builds the app and installer,
-rem publishes the GitHub Release, and pushes master. This wrapper's only
+rem publishes the GitHub Release, and pushes main. This wrapper's only
 rem job is finding the 32-bit venv32 interpreter -- the shipped build is
 rem 32-bit only (runs on Windows 7/10, 32-bit and 64-bit, from one
 rem 32-bit build), so release.py refuses to run under anything else.

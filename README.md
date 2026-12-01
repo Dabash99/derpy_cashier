@@ -268,7 +268,7 @@ venv32\Scripts\python.exe tools\make_release.py
 <div dir="rtl">
 
 أو، لإصدار كامل (رفع رقم الإصدار + البناء + المثبّت + نشر GitHub
-Release + الدفع لـ `master` في أمر واحد يسأل عن رقم الإصدار الجديد):
+Release + الدفع لـ `main` في أمر واحد يسأل عن رقم الإصدار الجديد):
 `release.bat` (أو `release.bat 1.3.0` للتشغيل غير التفاعلي، مع
 `/dry-run` و `/y`) — راجع [docs/RELEASING.md](docs/RELEASING.md).
 

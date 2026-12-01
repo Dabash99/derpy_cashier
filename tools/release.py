@@ -1,7 +1,7 @@
 """The single release command for Derby: prompts for the new version,
 bumps it everywhere it is hard-coded, runs the full build + installer
 pipeline (tools/make_release.py, without --publish), commits that bump
-to master, pushes it, then publishes the GitHub Release + update
+to main, pushes it, then publishes the GitHub Release + update
 manifest (tools/publish_release.py). release.bat is the thin wrapper
 that locates venv32 and calls this script -- see it for why a 32-bit
 interpreter is mandatory (tools/build.py enforces it transitively via
@@ -9,7 +9,7 @@ tools/make_release.py anyway, but this script checks it first, before
 touching anything, so a wrong interpreter fails fast with a clear
 message instead of halfway through a build).
 
-This script is the only place in the project that pushes to `master`
+This script is the only place in the project that pushes to `main`
 or creates a release commit -- tools/make_release.py never touches git
 at all, and tools/publish_release.py only ever touches a separate
 clone under build/releases-clone/ plus GitHub via `gh`. Never a force-
@@ -18,9 +18,9 @@ after the commit is pushed is reported, not undone.
 
 Order of operations:
   1. Preflight (changes nothing): 32-bit interpreter, git/gh/ISCC.exe
-     present, gh authenticated, branch is master, origin is this repo,
+     present, gh authenticated, branch is main, origin is this repo,
      working tree clean (or confirmed to include as part of the
-     release commit), local master not behind origin/master.
+     release commit), local main not behind origin/main.
   2. Resolve the new version: CLI arg, or prompt (re-prompting on
      invalid input) -- strictly greater than both derby.__version__
      and the locally published release/version.json, and not already
@@ -35,19 +35,19 @@ Order of operations:
   5. tools/make_release.py (quality gates, PyInstaller build, Inno
      Setup installer + verification, release/version.json,
      release/public/, tools/check_public_files.py) -- *without*
-     --publish, since publishing happens only after master is pushed
+     --publish, since publishing happens only after main is pushed
      (see below).
   6. --dry-run stops here and restores every bumped file -- nothing
      was committed, pushed, or published.
   7. Commit the version bump (git add -f release/version.json since
      release/ is otherwise gitignored) -- plus every other change in
      the working tree if step 1 confirmed including them -- then push
-     to origin/master. A failure here restores the bumped files (the
+     to origin/main. A failure here restores the bumped files (the
      commit never happened) or, if the commit itself succeeded but the
      push failed, leaves it in place for the owner to push by hand.
   8. tools/publish_release.py --yes (the final confirmation already
      covered this). A failure here is reported as "partially done":
-     master is already pushed, re-run publish_release.py to retry.
+     main is already pushed, re-run publish_release.py to retry.
 
 Usage (always via release.bat, which locates venv32 for you):
     release.bat
@@ -72,7 +72,7 @@ PYTHON = sys.executable
 TOOLS_DIR = PROJECT_ROOT / "tools"
 RELEASE_DIR = PROJECT_ROOT / "release"
 REPO = "Dabash99/derpy_cashier"
-REQUIRED_BRANCH = "master"
+REQUIRED_BRANCH = "main"
 
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -293,7 +293,7 @@ def show_summary(version: str, dry_run: bool, including_dirty: bool) -> None:
 def confirm_or_abort(version: str, auto_yes: bool) -> None:
     if auto_yes:
         return
-    answer = input("Publish release v{0} and push to master? (y/N): ".format(version)).strip().lower()
+    answer = input("Publish release v{0} and push to main? (y/N): ".format(version)).strip().lower()
     if answer != "y":
         _abort("not confirmed -- nothing was done.")
 
@@ -374,7 +374,7 @@ def restore_backups(backups: dict) -> None:
 
 # ---------------------------------------------------------------------------
 # 5/6. Build via tools/make_release.py (never --publish here -- see module
-# docstring for why publishing waits until after master is pushed).
+# docstring for why publishing waits until after main is pushed).
 # ---------------------------------------------------------------------------
 
 
@@ -385,7 +385,7 @@ def run_make_release() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 7. Commit the version bump and push to master.
+# 7. Commit the version bump and push to main.
 # ---------------------------------------------------------------------------
 
 
@@ -418,7 +418,7 @@ def commit_release(version: str, including_dirty: bool) -> None:
         raise ReleaseError("git commit failed")
 
 
-def push_master() -> None:
+def push_main() -> None:
     result = _run(["git", "push", "origin", REQUIRED_BRANCH])
     if result.returncode != 0:
         raise ReleaseError(
@@ -436,7 +436,7 @@ def run_publish() -> None:
     result = _run([PYTHON, str(TOOLS_DIR / "publish_release.py"), "--yes"])
     if result.returncode != 0:
         raise ReleaseError(
-            "tools/publish_release.py failed -- master is already pushed; re-run "
+            "tools/publish_release.py failed -- main is already pushed; re-run "
             "venv32\\Scripts\\python.exe tools\\publish_release.py --yes to retry (it is safe to re-run)."
         )
 
@@ -494,7 +494,7 @@ def main(argv=None) -> int:
 
         commit_release(version, including_dirty)
         committed = True
-        push_master()
+        push_main()
     except ReleaseError as error:
         print("RELEASE ABORTED: {0}".format(error))
         if committed:
