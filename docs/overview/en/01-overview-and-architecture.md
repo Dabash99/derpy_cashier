@@ -24,7 +24,7 @@ both Windows 7 SP1 64-bit and Windows 10 64-bit from one codebase (see
 
 | Item | Value | Source |
 |---|---|---|
-| Current version | `1.2.0` | `derby/__init__.py:__version__` |
+| Current version | `1.2.5` | `derby/__init__.py:__version__` |
 | Latest published release manifest | `1.2.0` | `release/version.json` |
 | Language | Python 3.8.x, 64-bit only at the language level; shipped binary is 32-bit (see `docs/overview/en/15-build-distribution.md`) | CLAUDE.md constraint 3 |
 | GUI toolkit | PySide2 5.15.2.1 — only `QtCore`/`QtGui`/`QtWidgets` in `derby/` | CLAUDE.md constraint 4 |

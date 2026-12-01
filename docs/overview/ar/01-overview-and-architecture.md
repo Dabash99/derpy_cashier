@@ -24,7 +24,7 @@ Python، لمقهى واحد ("ديربي") في المنوفية، مصر، ي�
 
 | العنصر | القيمة | المصدر |
 |---|---|---|
-| الإصدار الحالي | `1.2.0` | `derby/__init__.py:__version__` |
+| الإصدار الحالي | `1.2.5` | `derby/__init__.py:__version__` |
 | آخر بيان إصدار منشور | `1.2.0` | `release/version.json` |
 | اللغة | Python 3.8.x، 64-bit فقط على مستوى اللغة؛ الملف التنفيذي المُوزَّع هو 32-bit (راجع `docs/overview/en/15-build-distribution.md`) | قيد CLAUDE.md رقم 3 |
 | مجموعة أدوات الواجهة الرسومية | PySide2 5.15.2.1 — فقط `QtCore`/`QtGui`/`QtWidgets` داخل `derby/` | قيد CLAUDE.md رقم 4 |

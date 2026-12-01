@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.2.0-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-1.2.5-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%207%20SP1%20%7C%20Windows%2010-blue">
   <img alt="offline" src="https://img.shields.io/badge/offline-100%25%20local-green">
 </p>
@@ -334,7 +334,7 @@ Release + الدفع لـ `main` في أمر واحد يسأل عن رقم ال�
 
 Derby is a Windows desktop POS app for a cafe with a PlayStation
 corner, built from scratch in Python, with an Arabic-only, RTL UI.
-Current version: **1.2.0** (see [CHANGELOG.md](CHANGELOG.md)).
+Current version: **1.2.5** (see [CHANGELOG.md](CHANGELOG.md)).
 
 **Features**: sales & invoices (table / takeaway / PlayStation),
 PlayStation hourly billing (Single/Multi, live timer, per-line
