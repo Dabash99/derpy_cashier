@@ -58,6 +58,11 @@ def set_match_prices(
     conn.commit()
 
 
+def set_match_interval(conn: sqlite3.Connection, device_id: int, minutes: int) -> None:
+    conn.execute("UPDATE ps_devices SET match_interval_minutes = ? WHERE id = ?", (minutes, device_id))
+    conn.commit()
+
+
 def set_active(conn: sqlite3.Connection, device_id: int, is_active: bool) -> None:
     conn.execute("UPDATE ps_devices SET is_active = ? WHERE id = ?", (1 if is_active else 0, device_id))
     conn.commit()

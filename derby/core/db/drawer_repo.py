@@ -88,6 +88,31 @@ def list_entries(
     ).fetchall()
 
 
+def list_entries_page(conn: sqlite3.Connection, limit: int, offset: int = 0) -> List[sqlite3.Row]:
+    """Newest-first page of the ledger with the user's name joined in --
+    the drawer screen used to load every row and then query the user once
+    per row; this is one indexed query for just the page on screen."""
+    return conn.execute(
+        "SELECT e.*, u.name AS user_name FROM drawer_entries e LEFT JOIN users u ON u.id = e.user_id "
+        "ORDER BY e.created_at_utc DESC, e.id DESC LIMIT ? OFFSET ?",
+        (limit, offset),
+    ).fetchall()
+
+
+def count_entries(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) AS n FROM drawer_entries").fetchone()["n"]
+
+
+def list_counts_page(conn: sqlite3.Connection, limit: int, user_id: Optional[int] = None) -> List[sqlite3.Row]:
+    where = " WHERE c.user_id = ?" if user_id is not None else ""
+    params = (user_id, limit) if user_id is not None else (limit,)
+    return conn.execute(
+        "SELECT c.*, u.name AS user_name FROM drawer_counts c LEFT JOIN users u ON u.id = c.user_id"
+        + where + " ORDER BY c.created_at_utc DESC, c.id DESC LIMIT ?",
+        params,
+    ).fetchall()
+
+
 def create_count(
     conn: sqlite3.Connection,
     expected_piasters: int,

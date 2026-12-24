@@ -313,13 +313,14 @@ def create_order_item(
     ps_session_id: Optional[int] = None,
     ps_match_id: Optional[int] = None,
     commit: bool = True,
+    player_id: Optional[int] = None,
 ) -> int:
     cursor = conn.execute(
         """
         INSERT INTO order_items (
             order_id, kind, product_id, name_snapshot, unit_price_snapshot_piasters,
-            qty, line_total_piasters, note, ps_session_id, ps_match_id, created_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            qty, line_total_piasters, note, ps_session_id, ps_match_id, created_at_utc, player_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             order_id,
@@ -333,6 +334,7 @@ def create_order_item(
             ps_session_id,
             ps_match_id,
             to_utc_iso(utc_now()),
+            player_id,
         ),
     )
     if commit:

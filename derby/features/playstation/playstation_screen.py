@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from PySide2.QtCore import Qt, QTimer, Signal
+from PySide2.QtCore import QEvent, Qt, QTimer, Signal
 from PySide2.QtWidgets import (
     QDialog,
     QFrame,
@@ -32,10 +32,15 @@ from derby.core.theme.tab_bar import configure_tab_widget
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
 from derby.features.auth import permissions
-from derby.features.playstation import ps_service
+from derby.features.playstation import ps_match_service, ps_service
 from derby.features.playstation.ps_adjust_start_dialog import PsAdjustStartDialog
 from derby.features.playstation.ps_device_management_panel import PsDeviceManagementPanel
+from derby.features.playstation.ps_matches_dialog import PsMatchesDialog, format_mmss
 from derby.features.playstation.ps_prepaid_dialog import PsPrepaidDialog
+from derby.features.playstation.ps_prepaid_manage_dialogs import (
+    PsPrepaidCancelDialog,
+    PsPrepaidTransferDialog,
+)
 from derby.features.pos import orders_service
 from derby.features.pos.exceptions import DeviceRateNotSetError, InvalidTransitionError, SessionRunningError
 from derby.features.tables.move_order_dialog import MoveOrderDialog
@@ -48,7 +53,7 @@ def _format_mmss_or_hmmss(total_seconds: int) -> str:
         return "{0:d}:{1:02d}:{2:02d}".format(hours, minutes, seconds)
     return "{0:02d}:{1:02d}".format(minutes, seconds)
 
-_GRID_COLUMNS = 3
+_MAX_GRID_COLUMNS = 4
 _CARD_MIN_WIDTH = 300
 
 
@@ -107,6 +112,18 @@ class _DeviceCard(QFrame):
         matches_row.addWidget(self._match_multi_button)
         layout.addLayout(matches_row)
 
+        self._match_status_label = QLabel("")
+        self._match_status_label.setFont(latin_numeric_font(tokens.FONT_SIZE_SUBTITLE, bold=True))
+        self._match_status_label.setWordWrap(True)
+        layout.addWidget(self._match_status_label)
+        self._match_notice_label = QLabel("")
+        self._match_notice_label.setProperty("role", "success")
+        layout.addWidget(self._match_notice_label)
+        self._match_open_button = QPushButton(ar.PS_MATCHES_BUTTON)
+        self._match_open_button.setProperty("variant", "primary")
+        self._match_open_button.clicked.connect(self._on_open_matches)
+        layout.addWidget(self._match_open_button)
+
         # Its own full-width row (not squeezed next to the two buttons
         # above) -- still word-wrapped defensively for a narrow card.
         self._match_counts_label = QLabel("")
@@ -149,6 +166,16 @@ class _DeviceCard(QFrame):
         self._prepaid_convert_button.clicked.connect(self._on_convert_prepaid)
         prepaid_row.addWidget(self._prepaid_convert_button)
         layout.addLayout(prepaid_row)
+
+        prepaid_manage_row = QHBoxLayout()
+        self._prepaid_transfer_button = QPushButton(ar.PS_PREPAID_TRANSFER_BUTTON)
+        self._prepaid_transfer_button.clicked.connect(self._on_transfer_prepaid)
+        prepaid_manage_row.addWidget(self._prepaid_transfer_button)
+        self._prepaid_cancel_button = QPushButton(ar.PS_PREPAID_CANCEL_BUTTON)
+        self._prepaid_cancel_button.setProperty("danger", "true")
+        self._prepaid_cancel_button.clicked.connect(self._on_cancel_prepaid)
+        prepaid_manage_row.addWidget(self._prepaid_cancel_button)
+        layout.addLayout(prepaid_manage_row)
 
         row1 = QHBoxLayout()
         self._start_single_button = QPushButton(ar.PS_START_SINGLE_BUTTON)
@@ -193,6 +220,9 @@ class _DeviceCard(QFrame):
     def has_running_session(self) -> bool:
         return ps_sessions_repo.get_running_session(self._conn, self._device_id) is not None
 
+    def has_active_matches(self) -> bool:
+        return ps_match_service.rounds_repo.get_active_session(self._conn, self._device_id) is not None
+
     def has_active_prepaid_timer(self) -> bool:
         return ps_service.get_running_prepaid_timer(self._conn, self._device_id) is not None
 
@@ -214,6 +244,19 @@ class _DeviceCard(QFrame):
         self._match_multi_button.setToolTip(
             "" if device["multi_match_price_piasters"] > 0 else ar.PS_ERROR_MATCH_PRICE_NOT_SET.format(mode=ar.PS_MODE_MULTI_LABEL)
         )
+        created = ps_match_service.sync(self._conn, self._device_id, self._user["id"], notify=False)
+        match_state = ps_match_service.get_state(self._conn, self._device_id)
+        if match_state is not None:
+            text = ar.PS_CARD_MATCH_MODE_LABEL.format(count=match_state["count"], time=format_mmss(match_state["seconds_to_next"]))
+            if match_state["pending_count"]:
+                text += "\n" + ar.PS_CARD_MATCH_PENDING.format(count=match_state["pending_count"])
+            self._match_status_label.setText(text)
+            if created:
+                self._match_notice_label.setText(ar.PS_MATCHES_ADDED_NOTICE.format(count=match_state["count"]))
+                QTimer.singleShot(5000, lambda: self._match_notice_label.setText(""))
+        self._match_status_label.setVisible(match_state is not None)
+        self._match_open_button.setVisible(match_state is not None)
+        self._match_counts_label.setVisible(match_state is None)
         match_counts = ps_service.match_counts_for_order(self._conn, order["id"]) if order is not None else {
             ps_service.MODE_SINGLE: 0, ps_service.MODE_MULTI: 0,
         }
@@ -279,6 +322,15 @@ class _DeviceCard(QFrame):
                 prepaid_start=prepaid is None,
             )
 
+        if prepaid is not None and running is None:
+            # A prepaid device is busy even though it has no open order:
+            # say so on the card and take away every way to start another
+            # session on it (the service refuses too, this is the UI half).
+            self._state_label.setText(ar.PS_STATE_PREPAID)
+            self._start_single_button.setVisible(False)
+            self._start_multi_button.setVisible(False)
+            self._prepaid_start_button.setVisible(False)
+
         self._refresh_prepaid_section(prepaid)
 
     def has_active_prepaid_alarm(self) -> bool:
@@ -308,6 +360,8 @@ class _DeviceCard(QFrame):
             self._prepaid_stop_button.setVisible(False)
             self._prepaid_extend_button.setVisible(False)
             self._prepaid_convert_button.setVisible(False)
+            self._prepaid_transfer_button.setVisible(False)
+            self._prepaid_cancel_button.setVisible(False)
             return
 
         mode_label = ar.PS_MODE_SINGLE_LABEL if prepaid["mode"] == ps_service.MODE_SINGLE else ar.PS_MODE_MULTI_LABEL
@@ -318,6 +372,8 @@ class _DeviceCard(QFrame):
         self._prepaid_stop_button.setVisible(True)
         self._prepaid_extend_button.setVisible(True)
         self._prepaid_convert_button.setVisible(prepaid["is_expired"])
+        self._prepaid_transfer_button.setVisible(True)
+        self._prepaid_cancel_button.setVisible(True)
 
         if prepaid["is_expired"]:
             self._prepaid_state_label.setText(
@@ -400,6 +456,22 @@ class _DeviceCard(QFrame):
         self.refresh()
         self.state_changed.emit()
 
+    def _on_transfer_prepaid(self) -> None:
+        self._error_label.setText("")
+        dialog = PsPrepaidTransferDialog(self._conn, self._device_id, self._user, parent=self)
+        if dialog.exec_() == QDialog.Accepted:
+            self.set_alarm_flash(False)
+            self.refresh()
+            self.state_changed.emit()
+
+    def _on_cancel_prepaid(self) -> None:
+        self._error_label.setText("")
+        dialog = PsPrepaidCancelDialog(self._conn, self._device_id, self._user, parent=self)
+        if dialog.exec_() == QDialog.Accepted:
+            self.set_alarm_flash(False)
+            self.refresh()
+            self.state_changed.emit()
+
     def _on_ack_prepaid(self) -> None:
         self._error_label.setText("")
         try:
@@ -411,11 +483,21 @@ class _DeviceCard(QFrame):
         self.refresh()
         self.state_changed.emit()
 
+    def _on_open_matches(self) -> None:
+        # Parented to the main window, not to this card: a bus refresh
+        # rebuilds the cards and would destroy a dialog that is their child.
+        dialog = PsMatchesDialog(self._conn, self._device_id, self._user, parent=self.window())
+        dialog.exec_()
+        self.refresh()
+        self.state_changed.emit()
+
     def _on_add_match(self, mode: str) -> None:
+        """ماتش فردي / مشترك: starts matches mode (match #1 at once) or, if
+        it already runs, only switches the price type of future matches."""
         self._error_label.setText("")
         try:
-            ps_service.add_match(self._conn, self._device_id, mode, self._user["id"])
-        except DeviceRateNotSetError as error:
+            ps_match_service.start_matches(self._conn, self._device_id, mode, self._user)
+        except (DeviceRateNotSetError, SessionRunningError) as error:
             self._error_label.setText(str(error))
             return
         self.refresh()
@@ -515,8 +597,32 @@ class PlaystationScreen(RefreshOnChangeMixin, QWidget):
         self._cards_layout = QGridLayout(self._cards_host)
         self._cards_layout.setSpacing(tokens.SPACE_4)
         scroll_area.setWidget(self._cards_host)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll_area = scroll_area
+        scroll_area.viewport().installEventFilter(self)
         outer.addWidget(scroll_area)
         return tab
+
+    def _columns_for_width(self, width: int) -> int:
+        """As many cards per row as fit at their minimum width (1 to 4),
+        instead of a fixed 3 that overflowed sideways on a 1024px screen."""
+        spacing = self._cards_layout.spacing()
+        return max(1, min(_MAX_GRID_COLUMNS, (width + spacing) // (_CARD_MIN_WIDTH + spacing)))
+
+    def _relayout_cards(self) -> None:
+        columns = self._columns_for_width(self._scroll_area.viewport().width())
+        if columns == getattr(self, "_laid_out_columns", None):
+            return
+        self._laid_out_columns = columns
+        for index, card in enumerate(self._cards.values()):
+            self._cards_layout.removeWidget(card)
+            row, col = divmod(index, columns)
+            self._cards_layout.addWidget(card, row, col)
+
+    def eventFilter(self, obj, event):  # noqa: N802 -- Qt override
+        if obj is getattr(self, "_scroll_area", None) and event.type() == QEvent.Resize:
+            self._relayout_cards()
+        return super().eventFilter(obj, event)
 
     def reload(self) -> None:
         while self._cards_layout.count():
@@ -530,8 +636,9 @@ class PlaystationScreen(RefreshOnChangeMixin, QWidget):
             card.order_opened.connect(self.order_opened.emit)
             card.state_changed.connect(self._update_timer_state)
             self._cards[device["id"]] = card
-            row, col = divmod(index, _GRID_COLUMNS)
+            row, col = divmod(index, self._columns_for_width(self._scroll_area.viewport().width()))
             self._cards_layout.addWidget(card, row, col)
+        self._laid_out_columns = self._columns_for_width(self._scroll_area.viewport().width())
         self._update_timer_state()
 
     def _tick(self) -> None:
@@ -544,7 +651,8 @@ class PlaystationScreen(RefreshOnChangeMixin, QWidget):
 
     def _update_timer_state(self) -> None:
         any_running = any(
-            card.has_running_session() or card.has_active_prepaid_timer() for card in self._cards.values()
+            card.has_running_session() or card.has_active_prepaid_timer() or card.has_active_matches()
+            for card in self._cards.values()
         )
         if any_running and not self._timer.isActive():
             self._timer.start()

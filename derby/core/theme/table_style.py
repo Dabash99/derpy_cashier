@@ -101,3 +101,27 @@ def mark_as_danger(item: QTableWidgetItem) -> QTableWidgetItem:
     can wrap a right_item(...)/centered_item(...) call inline."""
     item.setForeground(QBrush(QColor(tokens.DANGER)))
     return item
+
+
+from contextlib import contextmanager  # noqa: E402
+
+
+@contextmanager
+def bulk_fill(table: QTableWidget):
+    """Wrap code that fills many rows: repainting is paused and every
+    ResizeToContents column is frozen for the duration, then restored (Qt
+    re-measures once at the end instead of on every setItem, which turned
+    a few hundred rows into a ~1ms-per-cell cost)."""
+    header = table.horizontalHeader()
+    modes = {c: header.sectionResizeMode(c) for c in range(table.columnCount())}
+    table.setUpdatesEnabled(False)
+    for column, mode in modes.items():
+        if mode == QHeaderView.ResizeToContents:
+            header.setSectionResizeMode(column, QHeaderView.Fixed)
+    try:
+        yield
+    finally:
+        for column, mode in modes.items():
+            if mode == QHeaderView.ResizeToContents:
+                header.setSectionResizeMode(column, mode)
+        table.setUpdatesEnabled(True)

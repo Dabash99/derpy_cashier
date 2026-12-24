@@ -23,7 +23,13 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import drawer_repo, purchases_repo, stock_items_repo, users_repo
 from derby.core.i18n import ar
-from derby.core.theme.table_style import centered_item, configure_table, fit_table_height, right_item
+from derby.core.theme.table_style import (
+    bulk_fill,
+    centered_item,
+    configure_table,
+    fit_table_height,
+    right_item,
+)
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo, utc_now
@@ -50,6 +56,10 @@ _ENTRY_TYPE_LABELS = {
 }
 
 
+_LEDGER_PAGE_SIZE = 100
+_COUNT_HISTORY_LIMIT = 50
+
+
 class DrawerScreen(RefreshOnChangeMixin, QWidget):
     def __init__(self, conn: sqlite3.Connection, user: sqlite3.Row, parent: QWidget = None) -> None:
         super().__init__(parent)
@@ -58,6 +68,7 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         self._is_owner = permissions.view_goods_review(user["role"])
         self._export_entries = []
         self._export_counts = []
+        self._ledger_limit = _LEDGER_PAGE_SIZE
         self._build_ui()
         self.reload()
         self._init_refresh_on_change()
@@ -108,6 +119,9 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         )
         configure_table(self._ledger_table, stretch_columns=(4,))
         content_layout.addWidget(self._ledger_table)
+        self._more_button = QPushButton("")
+        self._more_button.clicked.connect(self._on_show_more)
+        content_layout.addWidget(self._more_button)
 
         count_history_header = QHBoxLayout()
         count_history_header.addWidget(QLabel(ar.DRAWER_COUNT_HISTORY_TITLE))
@@ -202,29 +216,41 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
             self._reload_goods_review()
 
     def _reload_ledger(self) -> None:
-        entries = list(reversed(drawer_repo.list_entries(self._conn)))
-        self._ledger_table.setRowCount(len(entries))
-        for row_index, entry in enumerate(entries):
-            user = users_repo.get_user(self._conn, entry["user_id"]) if entry["user_id"] else None
-            local_time = to_cairo(parse_utc_iso(entry["created_at_utc"])).strftime("%Y-%m-%d %H:%M")
-            self._ledger_table.setItem(row_index, 0, centered_item(local_time))
-            self._ledger_table.setItem(row_index, 1, centered_item(_ENTRY_TYPE_LABELS.get(entry["entry_type"], entry["entry_type"])))
-            self._ledger_table.setItem(row_index, 2, centered_item(format_egp(entry["amount_delta_piasters"])))
-            self._ledger_table.setItem(row_index, 3, centered_item(user["name"] if user else "—"))
-            self._ledger_table.setItem(row_index, 4, right_item(entry["note"] or ""))
+        # Only the newest page is rendered (the full history stays in the
+        # export, see _prepare_drawer_export). Repainting is off while
+        # filling: with ResizeToContents columns Qt otherwise re-measures
+        # every column on each setItem, which made this screen take
+        # minutes on a few months of data.
+        entries = drawer_repo.list_entries_page(self._conn, self._ledger_limit)
+        total = drawer_repo.count_entries(self._conn)
+        with bulk_fill(self._ledger_table):
+            self._ledger_table.setRowCount(len(entries))
+            for row_index, entry in enumerate(entries):
+                local_time = to_cairo(parse_utc_iso(entry["created_at_utc"])).strftime("%Y-%m-%d %H:%M")
+                self._ledger_table.setItem(row_index, 0, centered_item(local_time))
+                self._ledger_table.setItem(row_index, 1, centered_item(_ENTRY_TYPE_LABELS.get(entry["entry_type"], entry["entry_type"])))
+                self._ledger_table.setItem(row_index, 2, centered_item(format_egp(entry["amount_delta_piasters"])))
+                self._ledger_table.setItem(row_index, 3, centered_item(entry["user_name"] or "—"))
+                self._ledger_table.setItem(row_index, 4, right_item(entry["note"] or ""))
         fit_table_height(self._ledger_table, max_rows=10)
+        self._more_button.setVisible(total > len(entries))
+        self._more_button.setText(ar.DRAWER_SHOW_MORE_BUTTON.format(shown=len(entries), total=total))
+
+    def _on_show_more(self) -> None:
+        self._ledger_limit += _LEDGER_PAGE_SIZE
+        self._reload_ledger()
 
     def _reload_count_history(self) -> None:
         user_id = self._count_user_filter.currentData()
-        counts = drawer_service.count_history(self._conn, user_id=user_id)
-        self._count_history_table.setRowCount(len(counts))
-        for row_index, count in enumerate(counts):
-            user = users_repo.get_user(self._conn, count["user_id"])
-            local_time = to_cairo(parse_utc_iso(count["created_at_utc"])).strftime("%Y-%m-%d %H:%M")
-            self._count_history_table.setItem(row_index, 0, centered_item(local_time))
-            self._count_history_table.setItem(row_index, 1, centered_item(user["name"] if user else "—"))
-            self._count_history_table.setItem(row_index, 2, centered_item(format_egp(count["expected_piasters"])))
-            self._count_history_table.setItem(row_index, 3, centered_item(format_egp(count["counted_piasters"])))
+        counts = drawer_repo.list_counts_page(self._conn, _COUNT_HISTORY_LIMIT, user_id=user_id)
+        with bulk_fill(self._count_history_table):
+            self._count_history_table.setRowCount(len(counts))
+            for row_index, count in enumerate(counts):
+                local_time = to_cairo(parse_utc_iso(count["created_at_utc"])).strftime("%Y-%m-%d %H:%M")
+                self._count_history_table.setItem(row_index, 0, centered_item(local_time))
+                self._count_history_table.setItem(row_index, 1, centered_item(count["user_name"] or "—"))
+                self._count_history_table.setItem(row_index, 2, centered_item(format_egp(count["expected_piasters"])))
+                self._count_history_table.setItem(row_index, 3, centered_item(format_egp(count["counted_piasters"])))
         fit_table_height(self._count_history_table, max_rows=8)
 
     def _reload_goods_review(self) -> None:

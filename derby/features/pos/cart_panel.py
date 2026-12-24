@@ -20,8 +20,9 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
-from derby.core.db import orders_repo, ps_sessions_repo, users_repo
+from derby.core.db import orders_repo, ps_match_rounds_repo, ps_sessions_repo, users_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.fonts import latin_numeric_font
 from derby.core.utils.money import format_egp
 from derby.features.playstation import ps_service
@@ -174,14 +175,19 @@ class CartPanel(QWidget):
         outer = QVBoxLayout(frame)
 
         row = QHBoxLayout()
-        name_label = QLabel("{0} — {1}".format(item["name_snapshot"], format_egp(item["line_total_piasters"])))
+        label_text = "{0} — {1}".format(item["name_snapshot"], format_egp(item["line_total_piasters"]))
+        if item["player_id"] is not None:
+            player = ps_match_rounds_repo.get_player(self._conn, item["player_id"])
+            if player is not None:
+                label_text += "  [{0}]".format(player["name"])
+        name_label = QLabel(label_text)
         row.addWidget(name_label)
 
         is_ps_time_line = item["kind"] == "ps_time"
         is_ps_match_line = item["kind"] == "ps_match"
         if not is_ps_time_line and not is_ps_match_line:
             minus_button = QPushButton("−")
-            minus_button.setFixedWidth(36)
+            minus_button.setMinimumWidth(tokens.CONTROL_HEIGHT_DEFAULT)
             minus_button.clicked.connect(lambda: self._on_change_qty(item["id"], item["qty"] - 1))
             row.addWidget(minus_button)
 
@@ -189,7 +195,7 @@ class CartPanel(QWidget):
             row.addWidget(qty_label)
 
             plus_button = QPushButton("+")
-            plus_button.setFixedWidth(36)
+            plus_button.setMinimumWidth(tokens.CONTROL_HEIGHT_DEFAULT)
             plus_button.clicked.connect(lambda: self._on_change_qty(item["id"], item["qty"] + 1))
             row.addWidget(plus_button)
 
@@ -202,7 +208,7 @@ class CartPanel(QWidget):
             # decrement needs owner approval -- unlike a product's plain
             # minus button, so this one does NOT call change_qty directly.
             minus_button = QPushButton("−")
-            minus_button.setFixedWidth(36)
+            minus_button.setMinimumWidth(tokens.CONTROL_HEIGHT_DEFAULT)
             minus_button.clicked.connect(lambda: self._on_remove_match(item["id"], 1))
             row.addWidget(minus_button)
 

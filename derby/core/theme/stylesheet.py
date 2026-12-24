@@ -42,6 +42,10 @@ def build_stylesheet() -> str:
 
     /* ---- Buttons --------------------------------------------------- */
 
+    QCheckBox, QRadioButton {{
+        min-height: {control_height_default}px;
+    }}
+
     QPushButton {{
         background-color: {surface};
         color: {text_primary};

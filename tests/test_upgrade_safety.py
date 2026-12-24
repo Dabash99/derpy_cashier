@@ -709,7 +709,10 @@ def test_migration_0018_rebuild_diff_is_documented_and_data_preserving(legacy_db
     # 'ps_match', and the table's CREATE SQL text is therefore different
     # (a rebuild, not an in-place ALTER) -- everything else (column order
     # for all pre-existing columns, qty CHECK, NOT NULL-ness, PK) unchanged.
-    assert set(after_columns) - set(before_columns) == {"ps_match_id"}
+    # (plus player_id, a plain nullable column added later, in migration
+    # 0023 for player tabs -- the whole chain runs here, and that ALTER is
+    # purely additive, so every pre-existing row is untouched)
+    assert set(after_columns) - set(before_columns) == {"ps_match_id", "player_id"}
     assert not set(before_columns) - set(after_columns), "a pre-existing order_items column was dropped"
     for name in before_columns:
         assert after_columns[name] == before_columns[name], "{0}: column definition changed: {1} -> {2}".format(

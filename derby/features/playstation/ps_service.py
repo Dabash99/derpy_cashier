@@ -67,6 +67,28 @@ def _rounding_step_piasters(conn: sqlite3.Connection) -> int:
     return int(settings_repo.get(conn, "rounding_step_egp", "5") or "5") * 100
 
 
+def rounding_step_piasters(conn: sqlite3.Connection) -> int:
+    return _rounding_step_piasters(conn)
+
+
+def device_busy_reason(conn: sqlite3.Connection, device_id: int) -> Optional[str]:
+    """None if the device is free (nothing running, no prepaid timer, no
+    bill with lines on it), otherwise a short English reason -- used as
+    the transfer target check."""
+    if ps_sessions_repo.get_running_session(conn, device_id) is not None:
+        return "device {0} has a running session".format(device_id)
+    if ps_prepaid_timers_repo.get_running_timer(conn, device_id) is not None:
+        return "device {0} has a running prepaid timer".format(device_id)
+    from derby.core.db import ps_match_rounds_repo  # local: keeps this module's import list unchanged
+
+    if ps_match_rounds_repo.get_active_session(conn, device_id) is not None:
+        return "device {0} has a running matches session".format(device_id)
+    order = orders_repo.get_open_order_for_device(conn, device_id)
+    if order is not None and orders_repo.list_order_items(conn, order["id"]):
+        return "device {0} has an open bill".format(device_id)
+    return None
+
+
 def _long_session_seconds(conn: sqlite3.Connection) -> float:
     return float(settings_repo.get(conn, "ps_long_session_hours", "6") or "6") * 3600
 
@@ -236,6 +258,48 @@ def match_counts_for_order(conn: sqlite3.Connection, order_id: int) -> dict:
     return counts
 
 
+def add_match_line(
+    conn: sqlite3.Connection, device: sqlite3.Row, order_id: int, mode: str, price: int, user_id: int
+):
+    """Adds ONE match at `price` to the order's matching ps_match line
+    (bumping its qty, or creating the line), without committing and without
+    recomputing totals -- the caller owns the transaction. Returns
+    (order_item_id, ps_match_id). Shared by add_match (the old one-tap
+    path) and the automatic matches engine (ps_match_service)."""
+    existing = ps_matches_repo.find_active_line(conn, order_id, device["id"], mode, price)
+    if existing is not None and existing["order_item_id"] is not None:
+        item = orders_repo.get_order_item(conn, existing["order_item_id"])
+        new_qty = item["qty"] + 1
+        orders_repo.update_item_qty(conn, item["id"], new_qty, price * new_qty, commit=False)
+        return item["id"], existing["id"]
+    match_id = ps_matches_repo.create_match(
+        conn, device["id"], order_id, mode, price, device["name"], user_id, commit=False
+    )
+    item_id = orders_repo.create_order_item(
+        conn, order_id, "ps_match", None, _match_line_name(device["name"], mode), price, 1, price,
+        ps_match_id=match_id, commit=False,
+    )
+    ps_matches_repo.link_order_item(conn, match_id, item_id, commit=False)
+    return item_id, match_id
+
+
+def shrink_match_line(conn: sqlite3.Connection, ps_match_id: int, user_id: int) -> None:
+    """Takes one unit off a match line (no commit); the last unit voids the
+    ps_matches row and deletes the line, exactly like remove_match."""
+    match = ps_matches_repo.get_match(conn, ps_match_id)
+    if match is None or match["order_item_id"] is None:
+        return
+    item = orders_repo.get_order_item(conn, match["order_item_id"])
+    if item["qty"] <= 1:
+        ps_matches_repo.mark_voided(conn, ps_match_id, user_id, commit=False)
+        orders_repo.delete_order_item(conn, item["id"], commit=False)
+    else:
+        orders_repo.update_item_qty(
+            conn, item["id"], item["qty"] - 1, item["unit_price_snapshot_piasters"] * (item["qty"] - 1), commit=False
+        )
+    orders_service.recompute_totals(conn, match["order_id"], commit=False)
+
+
 def add_match(conn: sqlite3.Connection, device_id: int, mode: str, user_id: int) -> sqlite3.Row:
     """Adds exactly one ماتش (fixed-price match) of `mode` to this
     device's current order, at the device's CURRENT match price snapshot
@@ -260,21 +324,7 @@ def add_match(conn: sqlite3.Connection, device_id: int, mode: str, user_id: int)
     order = orders_service.get_or_create_device_order(conn, device_id, user_id)
 
     try:
-        existing = ps_matches_repo.find_active_line(conn, order["id"], device_id, mode, price)
-        if existing is not None and existing["order_item_id"] is not None:
-            item = orders_repo.get_order_item(conn, existing["order_item_id"])
-            new_qty = item["qty"] + 1
-            orders_repo.update_item_qty(conn, item["id"], new_qty, price * new_qty, commit=False)
-            item_id = item["id"]
-        else:
-            match_id = ps_matches_repo.create_match(
-                conn, device_id, order["id"], mode, price, device["name"], user_id, commit=False
-            )
-            item_id = orders_repo.create_order_item(
-                conn, order["id"], "ps_match", None, _match_line_name(device["name"], mode), price, 1, price,
-                ps_match_id=match_id, commit=False,
-            )
-            ps_matches_repo.link_order_item(conn, match_id, item_id, commit=False)
+        item_id, _match_id = add_match_line(conn, device, order["id"], mode, price, user_id)
         orders_service.recompute_totals(conn, order["id"], commit=False)
         conn.commit()
     except Exception:
@@ -327,6 +377,12 @@ def remove_match(
         else:
             unit_price = item["unit_price_snapshot_piasters"]
             orders_repo.update_item_qty(conn, item_id, remaining_qty, unit_price * remaining_qty, commit=False)
+        if match is not None:
+            # Keep the matches engine's per-match rows in step with the line.
+            from derby.core.db import ps_match_rounds_repo  # local: avoids a wider import at module load
+
+            for round_row in ps_match_rounds_repo.device_rounds_for_match_line(conn, match["id"])[:qty_to_remove]:
+                ps_match_rounds_repo.set_round_status(conn, round_row["id"], ps_match_rounds_repo.STATUS_VOID)
         orders_service.recompute_totals(conn, order_id, commit=False)
         audit_repo.log(
             conn,
@@ -801,6 +857,20 @@ def set_match_prices(
             "multi_match_price_after": multi_match_price_piasters,
         },
         severity=audit_service.SEVERITY_WARNING,
+    )
+
+
+def set_match_interval(conn: sqlite3.Connection, device_id: int, minutes: int, user_id: int) -> None:
+    """Minutes between automatic matches for this device. Applies to the
+    next matches session (a running one keeps the interval it started with
+    so its count never jumps)."""
+    minutes = max(1, min(240, int(minutes)))
+    old = ps_devices_repo.get_device(conn, device_id)
+    ps_devices_repo.set_match_interval(conn, device_id, minutes)
+    audit_service.log(
+        conn, "ps_match_interval_changed", user_id=user_id, entity_type="ps_device", entity_id=device_id,
+        summary_ar="تغيير فاصل الماتش التلقائي لجهاز #{0} إلى {1} دقيقة".format(device_id, minutes),
+        details={"device_id": device_id, "before": old["match_interval_minutes"], "after": minutes},
     )
 
 

@@ -137,12 +137,11 @@ def test_dashboard_builds_with_an_opening_entry_and_some_sales(qapp, db_conn):
     _assert_dashboard_builds_for_both_roles(db_conn, owner, cashier)
 
 
-def test_cash_in_drawer_tile_shows_placeholder_without_crashing_when_drawer_never_opened(qapp, db_conn):
+def test_home_screen_has_no_cash_in_drawer_tile(qapp, db_conn):
     owner, _cashier = _owner_and_cashier(db_conn)
-    from derby.core.i18n import ar
 
     screen = DailyStatsScreen(db_conn, owner)
-    assert screen._tile_cash_in_drawer._value_label.text() == ar.DASHBOARD_DRAWER_NOT_OPENED
+    assert not hasattr(screen, "_tile_cash_in_drawer")
 
 
 def test_safe_tile_helper_recovers_from_a_failing_lookup_without_raising(qapp, db_conn, monkeypatch):
@@ -152,8 +151,8 @@ def test_safe_tile_helper_recovers_from_a_failing_lookup_without_raising(qapp, d
         raise RuntimeError("simulated failure")
 
     monkeypatch.setattr(
-        "derby.features.dashboard.daily_stats_screen.drawer_service.expected_cash_piasters", _boom
+        "derby.features.dashboard.daily_stats_screen.stock_items_repo.list_low_stock", _boom
     )
     screen = DailyStatsScreen(db_conn, owner)  # must not raise despite the simulated failure
     screen.reload()
-    assert screen._tile_cash_in_drawer._value_label.text() in ("—", "افتح الدرج")
+    assert screen._tile_low_stock._value_label.text() == "—"

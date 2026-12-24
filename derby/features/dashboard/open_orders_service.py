@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Optional
 
-from derby.core.db import orders_repo, ps_devices_repo
+from derby.core.db import orders_repo, ps_devices_repo, ps_prepaid_timers_repo
 from derby.core.i18n import ar
 from derby.core.utils.time_utils import parse_utc_iso, utc_now
 from derby.features.playstation import ps_service
@@ -34,7 +34,7 @@ _MODE_LABELS = {
 
 @dataclass
 class OpenOrderCard:
-    order_id: int
+    order_id: Optional[int]
     kind: str
     name: str
     opened_at_utc: datetime
@@ -44,6 +44,14 @@ class OpenOrderCard:
     opened_by_name: Optional[str]
     is_estimated_total: bool
     ps_mode_label: Optional[str] = None
+    # A prepaid device has no *open* order (its money event is an already
+    # paid order, see ps_service._create_prepaid_event), so it is listed
+    # from ps_prepaid_timers instead: order_id is None and the card shows
+    # the amount paid plus a live countdown of the remaining time.
+    is_prepaid: bool = False
+    prepaid_remaining_seconds: int = 0
+    prepaid_overtime_seconds: int = 0
+    device_id: Optional[int] = None
 
 
 def _running_states_by_device(conn: sqlite3.Connection, now: datetime) -> dict:
@@ -106,6 +114,30 @@ def list_open_order_cards(conn: sqlite3.Connection, now: Optional[datetime] = No
                 opened_by_name=row["opened_by_name"],
                 is_estimated_total=is_estimated,
                 ps_mode_label=mode_label,
+            )
+        )
+
+    for device in ps_devices_repo.list_devices(conn, active_only=True):
+        timer = ps_prepaid_timers_repo.get_running_timer(conn, device["id"])
+        if timer is None:
+            continue
+        state = ps_service.prepaid_timer_state(conn, timer, now)
+        cards.append(
+            OpenOrderCard(
+                order_id=None,
+                kind=KIND_PLAYSTATION,
+                name=device["name"],
+                opened_at_utc=state["started_at"],
+                elapsed_seconds=max(0, int((now - state["started_at"]).total_seconds())),
+                total_piasters=state["amount_total_piasters"],
+                item_count=0,
+                opened_by_name=None,
+                is_estimated_total=False,
+                ps_mode_label=_MODE_LABELS.get(timer["mode"]),
+                is_prepaid=True,
+                prepaid_remaining_seconds=state["remaining_seconds"],
+                prepaid_overtime_seconds=state["overtime_seconds"],
+                device_id=device["id"],
             )
         )
 

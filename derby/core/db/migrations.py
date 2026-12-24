@@ -1299,6 +1299,156 @@ def _migration_0021_ps_alarm_sound_volume(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (key, value))
 
 
+def _migration_0022_prepaid_refunds_transfers(conn: sqlite3.Connection) -> None:
+    """Prepaid cancel/refund and device transfer. Both are append-only
+    trails: a refund never deletes the invoice (a full refund marks each
+    event order 'void', a partial one reduces it and keeps it 'paid'),
+    and a transfer just records that the timer moved devices -- the
+    amount paid and the remaining time are untouched."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_prepaid_refunds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timer_id INTEGER NOT NULL,
+            device_id INTEGER NOT NULL,
+            device_name_snapshot TEXT NOT NULL,
+            paid_total_piasters INTEGER NOT NULL,
+            refund_total_piasters INTEGER NOT NULL,
+            used_minutes INTEGER NOT NULL DEFAULT 0,
+            is_full INTEGER NOT NULL DEFAULT 0,
+            reason TEXT,
+            user_id INTEGER NOT NULL,
+            approved_by INTEGER,
+            created_at_utc TEXT NOT NULL,
+            FOREIGN KEY (timer_id) REFERENCES ps_prepaid_timers (id),
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_prepaid_refund_lines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            refund_id INTEGER NOT NULL,
+            order_id INTEGER NOT NULL,
+            payment_method TEXT,
+            original_piasters INTEGER NOT NULL,
+            refund_piasters INTEGER NOT NULL,
+            FOREIGN KEY (refund_id) REFERENCES ps_prepaid_refunds (id),
+            FOREIGN KEY (order_id) REFERENCES orders (id)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_prepaid_refunds_timer ON ps_prepaid_refunds (timer_id)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_prepaid_transfers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timer_id INTEGER NOT NULL,
+            from_device_id INTEGER NOT NULL,
+            to_device_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            FOREIGN KEY (timer_id) REFERENCES ps_prepaid_timers (id),
+            FOREIGN KEY (from_device_id) REFERENCES ps_devices (id),
+            FOREIGN KEY (to_device_id) REFERENCES ps_devices (id)
+        )
+        """
+    )
+
+
+def _migration_0023_match_engine_and_players(conn: sqlite3.Connection) -> None:
+    """Automatic matches timer + player tabs.
+
+    - ps_match_sessions: one row per "matches mode" run on a device. The
+      count of automatic matches is always derived from started_at_utc +
+      interval_minutes (never an in-memory counter); auto_generated only
+      remembers how many rounds were already materialised so a match the
+      cashier voided is never re-created.
+    - ps_match_rounds: one row per single match, with the price captured
+      at creation (so a later price/price-type change never alters it) and
+      a status: pending (waiting for a loser) / assigned (to an open
+      player) / device (charged straight to the device bill, used while no
+      player exists) / draw (بدون خسران) / void (manual correction) / paid
+      (billed on a closed player invoice).
+    - ps_players: a player tab on a match session.
+    - order_items.player_id: which player a product line belongs to.
+    - ps_devices.match_interval_minutes: per-device interval, default 15.
+    Nothing existing is rewritten, so upgrading keeps all current data.
+    """
+    conn.execute("ALTER TABLE ps_devices ADD COLUMN match_interval_minutes INTEGER NOT NULL DEFAULT 15")
+    conn.execute("ALTER TABLE order_items ADD COLUMN player_id INTEGER")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_order_items_player_id ON order_items (player_id)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_match_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id INTEGER NOT NULL,
+            started_at_utc TEXT NOT NULL,
+            interval_minutes INTEGER NOT NULL CHECK (interval_minutes >= 1),
+            price_mode TEXT NOT NULL CHECK (price_mode IN ('single', 'multi')),
+            auto_generated INTEGER NOT NULL DEFAULT 0,
+            started_by INTEGER NOT NULL,
+            ended_at_utc TEXT,
+            ended_by INTEGER,
+            FOREIGN KEY (device_id) REFERENCES ps_devices (id),
+            FOREIGN KEY (started_by) REFERENCES users (id)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_ps_match_sessions_one_active_per_device "
+        "ON ps_match_sessions (device_id) WHERE ended_at_utc IS NULL"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_players (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            match_session_id INTEGER NOT NULL,
+            device_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            customer_id INTEGER,
+            created_by INTEGER NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            closed_at_utc TEXT,
+            closed_order_id INTEGER,
+            FOREIGN KEY (match_session_id) REFERENCES ps_match_sessions (id),
+            FOREIGN KEY (device_id) REFERENCES ps_devices (id)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_players_session ON ps_players (match_session_id, closed_at_utc)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ps_match_rounds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            match_session_id INTEGER NOT NULL,
+            device_id INTEGER NOT NULL,
+            seq INTEGER NOT NULL,
+            source TEXT NOT NULL CHECK (source IN ('auto', 'manual')),
+            mode TEXT NOT NULL CHECK (mode IN ('single', 'multi')),
+            price_piasters INTEGER NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('pending', 'assigned', 'device', 'draw', 'void', 'paid')),
+            player_id INTEGER,
+            resolved_at_utc TEXT,
+            billed_order_id INTEGER,
+            ps_match_id INTEGER,
+            FOREIGN KEY (match_session_id) REFERENCES ps_match_sessions (id),
+            FOREIGN KEY (device_id) REFERENCES ps_devices (id),
+            FOREIGN KEY (player_id) REFERENCES ps_players (id)
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_match_rounds_session_status ON ps_match_rounds (match_session_id, status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_match_rounds_player ON ps_match_rounds (player_id)")
+    # Reports/closing read paid orders by business date and the drawer
+    # ledger by time; both already have indexes. These two cover the
+    # joins/filters the drawer screen and refunds added.
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_drawer_entries_type_hist_id ON drawer_entries (entry_type, is_historical, id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ps_sessions_order_prepaid ON ps_sessions (prepaid_timer_id, order_id)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0001_initial,
     _migration_0002_menu,
@@ -1321,6 +1471,8 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_0019_ps_prepaid,
     _migration_0020_menu_archiving,
     _migration_0021_ps_alarm_sound_volume,
+    _migration_0022_prepaid_refunds_transfers,
+    _migration_0023_match_engine_and_players,
 ]
 
 

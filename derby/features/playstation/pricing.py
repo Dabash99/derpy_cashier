@@ -58,3 +58,14 @@ def remaining_and_overtime_seconds(started_at, planned_minutes: int, now):
     end_at = started_at + timedelta(minutes=planned_minutes)
     remaining = int((end_at - now).total_seconds())
     return max(0, remaining), max(0, -remaining)
+
+
+def prepaid_used_price(
+    hourly_rate_piasters: int, used_minutes: int, min_minutes: int, step_piasters: int, paid_piasters: int
+) -> int:
+    """Price of the prepaid time already consumed, using the normal hourly
+    rules (per-visit minimum, rounding step) and never more than what was
+    paid. The cancel/refund dialog suggests `paid - this` as the partial
+    refund; the cashier may still edit it."""
+    billed = billed_minutes_for_session(0, max(1, used_minutes), min_minutes, True)
+    return min(paid_piasters, ps_price(hourly_rate_piasters, billed, step_piasters))

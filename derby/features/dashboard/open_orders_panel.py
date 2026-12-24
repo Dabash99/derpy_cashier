@@ -42,7 +42,8 @@ from derby.features.dashboard.open_orders_service import OpenOrderCard
 
 _REFRESH_INTERVAL_MS = 5_000
 _TICK_INTERVAL_MS = 1_000
-_GRID_COLUMNS = 4
+_MAX_GRID_COLUMNS = 4
+_CARD_MIN_WIDTH = 200
 
 _KIND_ICON_NAME = {
     open_orders_service.KIND_TABLE: "tables",
@@ -64,14 +65,18 @@ def _format_elapsed(total_seconds: int) -> str:
 
 class _OpenOrderCardWidget(QFrame):
     clicked = Signal(int)
+    prepaid_clicked = Signal()
 
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         self.setProperty("variant", "openOrderCard")
         enable_styled_background(self)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(200, 120)
+        self.setMinimumSize(_CARD_MIN_WIDTH, 120)
         self._order_id: Optional[int] = None
+        self._is_prepaid = False
+        self._base_prepaid_remaining = 0
+        self._base_prepaid_overtime = 0
         self._base_elapsed_seconds = 0
         self._base_monotonic: Optional[float] = None
         self._build_ui()
@@ -120,6 +125,9 @@ class _OpenOrderCardWidget(QFrame):
         self.style().unpolish(self)
         self.style().polish(self)
 
+        self._is_prepaid = card.is_prepaid
+        self._base_prepaid_remaining = card.prepaid_remaining_seconds
+        self._base_prepaid_overtime = card.prepaid_overtime_seconds
         self._base_elapsed_seconds = card.elapsed_seconds
         self._base_monotonic = time.monotonic()
         self._render_elapsed()
@@ -135,7 +143,11 @@ class _OpenOrderCardWidget(QFrame):
             total_text = ar.DASHBOARD_OPEN_ORDER_ESTIMATED_TOTAL.format(total=total_text)
         self._total_label.setText(total_text)
 
-        self._items_label.setText(ar.DASHBOARD_OPEN_ORDER_ITEM_COUNT.format(count=card.item_count))
+        if card.is_prepaid:
+            self._total_label.setText(ar.DASHBOARD_PREPAID_PAID_LABEL.format(total=total_text))
+            self._items_label.setText(ar.DASHBOARD_PREPAID_BADGE)
+        else:
+            self._items_label.setText(ar.DASHBOARD_OPEN_ORDER_ITEM_COUNT.format(count=card.item_count))
 
         if card.opened_by_name:
             self._opened_by_label.setText(ar.DASHBOARD_OPEN_ORDER_OPENED_BY.format(name=card.opened_by_name))
@@ -148,16 +160,29 @@ class _OpenOrderCardWidget(QFrame):
 
     def _render_elapsed(self) -> None:
         extra = 0.0 if self._base_monotonic is None else (time.monotonic() - self._base_monotonic)
+        if self._is_prepaid:
+            remaining = self._base_prepaid_remaining - extra if self._base_prepaid_remaining > 0 else 0
+            if remaining > 0:
+                self._elapsed_label.setText(ar.PS_PREPAID_REMAINING_LABEL.format(time=_format_elapsed(remaining)))
+            else:
+                overtime = self._base_prepaid_overtime + (extra - self._base_prepaid_remaining if self._base_prepaid_remaining > 0 else extra)
+                self._elapsed_label.setText(ar.PS_PREPAID_OVERTIME_LABEL.format(time=_format_elapsed(overtime)))
+            return
         self._elapsed_label.setText(_format_elapsed(self._base_elapsed_seconds + extra))
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 -- Qt override
         super().mouseReleaseEvent(event)
-        if self._order_id is not None and self.rect().contains(event.pos()):
+        if not self.rect().contains(event.pos()):
+            return
+        if self._is_prepaid:
+            self.prepaid_clicked.emit()
+        elif self._order_id is not None:
             self.clicked.emit(self._order_id)
 
 
 class OpenOrdersPanel(QWidget):
     order_opened = Signal(int)
+    navigate_requested = Signal(str)
 
     def __init__(self, conn, parent: QWidget = None) -> None:
         super().__init__(parent)
@@ -214,6 +239,18 @@ class OpenOrdersPanel(QWidget):
         empty_text.setProperty("role", "subtitle")
         empty_layout.addWidget(empty_text)
         layout.addWidget(self._empty_container)
+
+    def _columns(self) -> int:
+        """Cards per row that fit at their minimum width (1-4) -- a fixed 4
+        squeezed the cards below readable width on a 1024px screen."""
+        spacing = self._grid_layout.spacing()
+        width = max(self.width(), _CARD_MIN_WIDTH)
+        return max(1, min(_MAX_GRID_COLUMNS, (width + spacing) // (_CARD_MIN_WIDTH + spacing)))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 -- Qt override
+        super().resizeEvent(event)
+        if self._columns() != getattr(self, "_rendered_columns", None):
+            self._render()
 
     # --- live refresh ----------------------------------------------------
 
@@ -282,7 +319,7 @@ class OpenOrdersPanel(QWidget):
         self._clear_layout(self._grid_layout)
         self._running_ps_widgets = []
 
-        total_piasters = sum(card.total_piasters for card in filtered)
+        total_piasters = sum(card.total_piasters for card in filtered if not card.is_prepaid)
         self._header_label.setText(
             ar.DASHBOARD_OPEN_ORDERS_HEADER.format(count=len(filtered), total=format_egp(total_piasters))
         )
@@ -299,9 +336,11 @@ class OpenOrdersPanel(QWidget):
                 error_log.log_exception(*sys.exc_info())
                 continue
             widget.clicked.connect(self.order_opened.emit)
-            row, col = divmod(index, _GRID_COLUMNS)
+            widget.prepaid_clicked.connect(lambda: self.navigate_requested.emit("playstation"))
+            row, col = divmod(index, self._columns())
             self._grid_layout.addWidget(widget, row, col)
-            if card_data.is_estimated_total:
+            if card_data.is_estimated_total or card_data.is_prepaid:
                 self._running_ps_widgets.append(widget)
 
+        self._rendered_columns = self._columns()
         self._update_tick_timer_state()

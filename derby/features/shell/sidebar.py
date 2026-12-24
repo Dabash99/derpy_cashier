@@ -92,6 +92,11 @@ class Sidebar(QWidget):
 
         layout.addStretch(1)
         scroll_area.setWidget(host)
+        # QScrollArea's own size hint ignores the vertical scrollbar that
+        # appears on a short window (1024x768), so the viewport ended up
+        # narrower than the buttons and every label was clipped. Reserve
+        # the scrollbar's width on top of the buttons' natural width.
+        scroll_area.setMinimumWidth(host.sizeHint().width() + scroll_area.verticalScrollBar().sizeHint().width())
         outer.addWidget(scroll_area)
 
     def set_active(self, key: str) -> None:

@@ -6,20 +6,24 @@ from __future__ import annotations
 
 import sqlite3
 
-from PySide2.QtCore import Signal
+from PySide2.QtCore import Qt, Signal
 from PySide2.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from derby.core.db import ps_devices_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import piasters_to_plain_text
 from derby.features.menu.price_parsing import parse_product_price
 from derby.features.playstation import ps_service
@@ -39,12 +43,24 @@ class PsDeviceManagementPanel(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        # The panel has grown to six input rows; on a short window a plain
+        # layout squeezed them into each other, so it scrolls instead.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        content = QWidget()
+        scroll_area.setWidget(content)
+        outer.addWidget(scroll_area)
+        layout = QVBoxLayout(content)
         title = QLabel(ar.PS_TITLE)
         title.setProperty("role", "title")
         layout.addWidget(title)
 
         self._list = QListWidget()
+        self._list.setMinimumHeight(tokens.CONTROL_HEIGHT_ROW * 3)
         self._list.currentItemChanged.connect(self._refresh_actions_state)
         layout.addWidget(self._list)
 
@@ -90,6 +106,15 @@ class PsDeviceManagementPanel(QWidget):
         save_rates_button.clicked.connect(self._on_save_rates)
         match_prices_row.addWidget(save_rates_button)
         layout.addLayout(match_prices_row)
+
+        interval_row = QHBoxLayout()
+        interval_row.addWidget(QLabel(ar.PS_DEVICE_MATCH_INTERVAL_LABEL))
+        self._match_interval_input = QSpinBox()
+        self._match_interval_input.setRange(1, 240)
+        self._match_interval_input.setValue(15)
+        interval_row.addWidget(self._match_interval_input)
+        interval_row.addStretch(1)
+        layout.addLayout(interval_row)
 
         actions_row = QHBoxLayout()
         up_button = QPushButton(ar.MENU_CATEGORY_MOVE_UP_BUTTON)
@@ -139,6 +164,7 @@ class PsDeviceManagementPanel(QWidget):
             self._multi_rate_input.setText(piasters_to_plain_text(device["multi_rate_piasters_per_hour"]))
             self._single_match_price_input.setText(piasters_to_plain_text(device["single_match_price_piasters"]))
             self._multi_match_price_input.setText(piasters_to_plain_text(device["multi_match_price_piasters"]))
+            self._match_interval_input.setValue(device["match_interval_minutes"])
             self._toggle_active_button.setText(
                 ar.PS_DEVICE_REACTIVATE_BUTTON if not device["is_active"] else ar.PS_DEVICE_DEACTIVATE_BUTTON
             )
@@ -179,6 +205,7 @@ class PsDeviceManagementPanel(QWidget):
             return
         ps_service.set_rates(self._conn, device_id, single_rate, multi_rate, self._user["id"])
         ps_service.set_match_prices(self._conn, device_id, single_match_price, multi_match_price, self._user["id"])
+        ps_service.set_match_interval(self._conn, device_id, self._match_interval_input.value(), self._user["id"])
         self.reload()
         self.devices_changed.emit()
 

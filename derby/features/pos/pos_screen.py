@@ -20,9 +20,17 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
-from derby.core.db import addons_repo, orders_repo, products_repo, ps_devices_repo, tables_repo
+from derby.core.db import (
+    addons_repo,
+    orders_repo,
+    products_repo,
+    ps_devices_repo,
+    ps_match_rounds_repo,
+    tables_repo,
+)
 from derby.core.i18n import ar
 from derby.core.theme import icons
+from derby.features.playstation.ps_player_dialogs import PlayerPickDialog
 from derby.features.pos import orders_service
 from derby.features.pos.addon_dialog import AddonDialog
 from derby.features.pos.cancel_order_ui import confirm_and_cancel_order
@@ -49,6 +57,7 @@ class PosScreen(QWidget):
         super().__init__(parent)
         self._conn = conn
         self._user = user
+        self._last_player_by_order = {}
         self._current_order_id = None
         # Set while the working page shows a table/takeaway that has no
         # order row yet -- see _materialize_pending_order().
@@ -302,8 +311,37 @@ class PosScreen(QWidget):
             addon_ids = dialog.selected_addon_ids()
 
         order_id = self._materialize_pending_order()
-        orders_service.add_item(self._conn, order_id, product_id, 1, addon_ids, None, self._user["id"])
+        player_id = self._pick_player_for_order(order_id)
+        if player_id == PlayerPickDialog.NO_PLAYER - 1:
+            return  # the cashier dismissed the "which player?" question
+        orders_service.add_item(self._conn, order_id, product_id, 1, addon_ids, None, self._user["id"], player_id=player_id)
         self._cart_panel.reload()
+
+    def _pick_player_for_order(self, order_id: int):
+        """On a device bill whose matches session has open players, asks
+        which player the product belongs to (default: the last one picked
+        on this bill). Returns the player id, None for "no player", or
+        NO_PLAYER-1 if dismissed. Any other bill, or a device with no
+        players, is untouched -- no question asked."""
+        order = orders_repo.get_order(self._conn, order_id)
+        if order is None or order["device_id"] is None:
+            return None
+        session = ps_match_rounds_repo.get_active_session(self._conn, order["device_id"])
+        if session is None:
+            return None
+        players = ps_match_rounds_repo.list_players(self._conn, session["id"])
+        if not players:
+            return None
+        default_id = self._last_player_by_order.get(order_id)
+        if default_id not in [p["id"] for p in players]:
+            default_id = None
+        dialog = PlayerPickDialog(players, default_id, parent=self)
+        if dialog.exec_() != QDialog.Accepted:
+            return PlayerPickDialog.NO_PLAYER - 1
+        if dialog.chosen == PlayerPickDialog.NO_PLAYER:
+            return None
+        self._last_player_by_order[order_id] = dialog.chosen
+        return dialog.chosen
 
     def _on_pay_requested(self) -> None:
         if self._current_order_id is None:

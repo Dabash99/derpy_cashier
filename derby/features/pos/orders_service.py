@@ -30,6 +30,7 @@ from derby.core.utils.business_date import business_date as compute_business_dat
 from derby.core.utils.money import format_egp
 from derby.core.utils.time_utils import parse_utc_iso, utc_now
 from derby.features.inventory import stock_service
+from derby.features.playstation import match_guard
 from derby.features.pos import discount_math, owner_approval
 from derby.features.pos.addon_selection import validate_and_snapshot_addons
 from derby.features.pos.exceptions import (
@@ -159,6 +160,7 @@ def add_item(
     addon_ids: List[int],
     note: Optional[str],
     user_id: int,
+    player_id: Optional[int] = None,
 ) -> sqlite3.Row:
     if not (MIN_QTY <= qty <= MAX_QTY):
         raise QuantityOutOfRangeError("qty must be between {0} and {1}".format(MIN_QTY, MAX_QTY))
@@ -175,7 +177,7 @@ def add_item(
 
     try:
         if not normalized_note:
-            merge_target = _find_mergeable_item(conn, order_id, product_id, addon_id_set)
+            merge_target = _find_mergeable_item(conn, order_id, product_id, addon_id_set, player_id)
             if merge_target is not None:
                 new_qty = merge_target["qty"] + qty
                 if new_qty > MAX_QTY:
@@ -189,7 +191,8 @@ def add_item(
 
         line_total = (unit_price + addon_total_per_unit) * qty
         item_id = orders_repo.create_order_item(
-            conn, order_id, "product", product_id, product["name_ar"], unit_price, qty, line_total, normalized_note, commit=False
+            conn, order_id, "product", product_id, product["name_ar"], unit_price, qty, line_total, normalized_note,
+            commit=False, player_id=player_id,
         )
         for snapshot in addon_snapshots:
             orders_repo.create_item_addon(
@@ -204,9 +207,13 @@ def add_item(
     return orders_repo.get_order_item(conn, item_id)
 
 
-def _find_mergeable_item(conn, order_id, product_id, addon_id_set) -> Optional[sqlite3.Row]:
+def _find_mergeable_item(conn, order_id, product_id, addon_id_set, player_id=None) -> Optional[sqlite3.Row]:
     for existing_item in orders_repo.list_order_items(conn, order_id):
         if existing_item["kind"] != "product" or existing_item["product_id"] != product_id:
+            continue
+        # A line belongs to exactly one player, so two players ordering the
+        # same product never merge into one shared line.
+        if existing_item["player_id"] != player_id:
             continue
         if existing_item["note"]:
             continue
@@ -338,6 +345,8 @@ def cancel(
     order = orders_repo.get_order(conn, order_id)
     _require_open(order)
 
+    if order["device_id"] is not None:
+        match_guard.assert_can_close_device(conn, order["device_id"])
     has_items = len(orders_repo.list_order_items(conn, order_id)) > 0
     approver_id = None
     if has_items:
@@ -354,6 +363,8 @@ def cancel(
     except Exception:
         conn.rollback()
         raise
+    if order["device_id"] is not None:
+        match_guard.end_active_session(conn, order["device_id"], requesting_user["id"], "order_cancelled")
     bus.notify()
     return orders_repo.get_order(conn, order_id)
 
@@ -365,6 +376,8 @@ def pay(conn: sqlite3.Connection, order_id: int, payment_method: str, requesting
         raise SessionRunningError("device {0} has a running session".format(order["device_id"]))
     if settings_repo.get(conn, "require_open_shift", "0") == "1" and shifts_repo.get_open_shift(conn) is None:
         raise ShiftRequiredError("a shift must be open before taking a payment")
+    if order["device_id"] is not None:
+        match_guard.assert_can_close_device(conn, order["device_id"])
 
     close_time = _close_time_setting(conn)
     today = compute_business_date(utc_now(), close_time).isoformat()
@@ -395,6 +408,8 @@ def pay(conn: sqlite3.Connection, order_id: int, payment_method: str, requesting
     except Exception:
         conn.rollback()
         raise
+    if order["device_id"] is not None:
+        match_guard.end_active_session(conn, order["device_id"], requesting_user["id"], "order_paid")
     bus.notify()
     return orders_repo.get_order(conn, order_id)
 
@@ -501,6 +516,8 @@ def move_order(
     order = orders_repo.get_order(conn, order_id)
     _require_open(order)
 
+    if order["device_id"] is not None:
+        match_guard.assert_can_close_device(conn, order["device_id"])
     if order["device_id"] is not None and ps_sessions_repo.get_running_session(conn, order["device_id"]) is not None:
         raise SessionRunningError("device {0} has a running session -- stop it before moving".format(order["device_id"]))
     if order["device_id"] is not None and ps_prepaid_timers_repo.get_running_timer(conn, order["device_id"]) is not None:

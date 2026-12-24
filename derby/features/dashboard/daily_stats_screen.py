@@ -38,7 +38,6 @@ from derby.features.dashboard import daily_stats_service
 from derby.features.dashboard.alerts_center import AlertsCenter
 from derby.features.dashboard.hourly_bar_chart import HourlyBarChart
 from derby.features.dashboard.open_orders_panel import OpenOrdersPanel
-from derby.features.inventory import drawer_service
 from derby.features.reports import report_service
 
 _EXTERNAL_BACKUP_LABELS = {
@@ -229,17 +228,18 @@ class DailyStatsScreen(QWidget):
         # costs, so there is no permission gate here (see view_cost_data).
         self._pulse_tiles_row = QHBoxLayout()
         content_layout.addLayout(self._pulse_tiles_row)
-        self._tile_cash_in_drawer = StatTile(ar.DASHBOARD_CASH_IN_DRAWER_LABEL)
+        # The cash-in-drawer tile was removed from the home screen on
+        # purpose (it lives on الخزنة only). The remaining tile takes the
+        # whole row instead of leaving a gap beside it.
         self._tile_low_stock = StatTile(ar.DASHBOARD_LOW_STOCK_LABEL)
-        self._pulse_tiles_row.addWidget(self._tile_cash_in_drawer)
         self._pulse_tiles_row.addWidget(self._tile_low_stock)
-        self._pulse_tiles_row.addStretch(1)
 
         self._tables_status_label = QLabel("")
         content_layout.addWidget(self._tables_status_label)
 
         self._open_orders_panel = OpenOrdersPanel(self._conn)
         self._open_orders_panel.order_opened.connect(self.order_opened.emit)
+        self._open_orders_panel.navigate_requested.connect(self.navigate_requested.emit)
         content_layout.addWidget(self._open_orders_panel)
 
         # Everything below here is hidden in favor of one friendly
@@ -381,10 +381,6 @@ class DailyStatsScreen(QWidget):
             self._tile_gross_profit.set_value(format_egp(report.gross_profit_piasters))
             self._refresh_external_backup_tile()
 
-        cash_in_drawer = self._safe(lambda: drawer_service.expected_cash_piasters(self._conn))
-        self._tile_cash_in_drawer.set_value(
-            format_egp(cash_in_drawer) if isinstance(cash_in_drawer, int) else ar.DASHBOARD_DRAWER_NOT_OPENED
-        )
         low_stock_count = self._safe(lambda: len(stock_items_repo.list_low_stock(self._conn)))
         self._tile_low_stock.set_value(str(low_stock_count) if low_stock_count is not None else "—")
 
