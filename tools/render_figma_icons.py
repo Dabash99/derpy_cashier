@@ -1,0 +1,118 @@
+"""Dev-time ONLY: turns the icon SVGs exported from the Figma file into the
+PNGs the app loads with QIcon/QPixmap (CLAUDE.md: no QtSvg in derby/).
+
+Input : assets/icons_src/<name>.svg   (downloaded from Figma, one per icon)
+Output: assets/brand/icons/<name>-<variant>-<size>-<1x|2x>.png
+
+The Figma SVGs bake in one fill color, so each variant is made by rewriting
+every fill/stroke color to a color taken from derby/core/theme/tokens.py
+(the SVG's own opacity attributes are kept, so duotone icons stay duotone).
+Each glyph is drawn at 21.5/24 of the canvas, centred -- the same inset the
+Figma "Icon" frame (24px, 5.21% padding) uses.
+
+Usage:
+    .venv\\Scripts\\python.exe tools\\render_figma_icons.py [--variants a,b] [name ...]
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from PySide2.QtCore import QByteArray, QRectF, Qt  # noqa: E402
+from PySide2.QtGui import QImage, QPainter  # noqa: E402
+from PySide2.QtSvg import QSvgRenderer  # noqa: E402
+from PySide2.QtWidgets import QApplication  # noqa: E402
+
+from derby.core.theme import tokens  # noqa: E402
+
+SRC_DIR = PROJECT_ROOT / "assets" / "icons_src"
+OUT_DIR = PROJECT_ROOT / "assets" / "brand" / "icons"
+
+SIZES = (20, 24)
+GLYPH_RATIO = 21.5 / 24.0
+
+# variant name -> color (all from tokens). "dark"/"light" keep the names the
+# existing icons.icon() callers already use.
+VARIANTS = {
+    "dark": tokens.ICON_PRIMARY,
+    "light": tokens.ICON_ON_INVERSE,
+    "secondary": tokens.ICON_SECONDARY,
+    "tertiary": tokens.ICON_TERTIARY,
+    "muted-on-dark": tokens.ICON_ON_INVERSE_MUTED,
+    "action": tokens.ICON_ACTION,
+    "amber": tokens.AMBER_500,
+    "on-action": tokens.TEXT_ON_AMBER,
+    "success": tokens.ICON_SUCCESS,
+    "error": tokens.ICON_ERROR,
+    "white": tokens.WHITE,
+}
+
+# Rendered by default; any other variant is opt-in (--variants a,b) so the
+# repo does not carry thousands of PNGs nobody loads.
+DEFAULT_VARIANTS = ("dark", "light", "action")
+
+_COLOR_ATTR = re.compile(r'(fill|stroke)="(#[0-9A-Fa-f]{3,8}|[a-zA-Z]+)"')
+
+
+def recolor(svg_text: str, color: str) -> str:
+    def repl(match):
+        if match.group(2).lower() in ("none", "transparent"):
+            return match.group(0)
+        return '{0}="{1}"'.format(match.group(1), color)
+
+    return _COLOR_ATTR.sub(repl, svg_text)
+
+
+def render(svg_text: str, size: int) -> QImage:
+    renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
+    image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    glyph = size * GLYPH_RATIO
+    offset = (size - glyph) / 2.0
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.Antialiasing)
+    renderer.render(painter, QRectF(offset, offset, glyph, glyph))
+    painter.end()
+    return image
+
+
+def main(argv) -> int:
+    _app = QApplication.instance() or QApplication([])
+    variants = list(DEFAULT_VARIANTS)
+    if argv and argv[0] == "--variants":
+        variants = argv[1].split(",")
+        argv = argv[2:]
+    unknown = [v for v in variants if v not in VARIANTS]
+    if unknown:
+        print("unknown variant(s): {0}".format(", ".join(unknown)))
+        return 1
+    names = argv or sorted(p.stem for p in SRC_DIR.glob("*.svg"))
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    count = 0
+    for name in names:
+        svg_path = SRC_DIR / "{0}.svg".format(name)
+        if not svg_path.exists():
+            print("missing source: {0}".format(svg_path))
+            return 1
+        source = svg_path.read_text(encoding="utf-8")
+        for variant in variants:
+            color = VARIANTS[variant]
+            tinted = recolor(source, color)
+            for size in SIZES:
+                for label, scale in (("1x", 1), ("2x", 2)):
+                    path = OUT_DIR / "{0}-{1}-{2}-{3}.png".format(name, variant, size, label)
+                    render(tinted, size * scale).save(str(path), "PNG")
+                    count += 1
+    print("wrote {0} PNGs for {1} icons".format(count, len(names)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

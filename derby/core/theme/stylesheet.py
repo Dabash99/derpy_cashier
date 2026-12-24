@@ -46,73 +46,91 @@ def build_stylesheet() -> str:
         min-height: {control_height_default}px;
     }}
 
+    /* Figma Button: 40px, radius 8, Label-1 SemiBold. Every variant keeps a
+       1px border (same color as its fill when it has no visible border) so
+       the 2px focus border below can swap in with 1px less padding and not
+       move the text. */
     QPushButton {{
         background-color: {surface};
         color: {text_primary};
-        border: 1px solid {surface_border};
+        border: 1px solid {border_primary};
         border-radius: {radius_md}px;
         padding: {space_2}px {space_4}px;
         min-height: {control_height_default}px;
+        font-size: {font_size_subtitle}px;
         font-weight: 600;
     }}
 
     QPushButton:hover {{
-        background-color: {background};
+        background-color: {surface_page};
     }}
 
     QPushButton:pressed {{
-        background-color: {surface_border};
+        background-color: {surface_secondary};
     }}
 
     QPushButton:disabled {{
         background-color: {disabled_fill};
-        color: {disabled_text};
-        border: none;
+        color: {text_tertiary};
+        border: 1px solid {border_secondary};
     }}
 
     QPushButton[variant="primary"] {{
         background-color: {primary_fill};
         color: {primary_text};
-        border: none;
-        min-height: {control_height_primary}px;
-        font-size: {font_size_subtitle}px;
+        border: 1px solid {primary_fill};
     }}
 
     QPushButton[variant="primary"]:hover {{
         background-color: {primary_fill_hover};
+        border: 1px solid {primary_fill_hover};
     }}
 
     QPushButton[variant="primary"]:pressed {{
         background-color: {primary_fill_pressed};
+        border: 1px solid {primary_fill_pressed};
     }}
 
     QPushButton[variant="secondary"] {{
         background-color: {secondary_fill};
         color: {secondary_text};
+        border: 1px solid {secondary_fill};
     }}
 
     QPushButton[variant="secondary"]:hover {{
         background-color: {secondary_fill_hover};
+        border: 1px solid {secondary_fill_hover};
     }}
 
     QPushButton[variant="secondary"]:pressed {{
         background-color: {secondary_fill_pressed};
+        border: 1px solid {secondary_fill_pressed};
     }}
 
     QPushButton[flat="true"], QPushButton[variant="ghost"] {{
         background-color: transparent;
         color: {ghost_text};
         border: 1px solid {ghost_border};
-        font-weight: 500;
     }}
 
     QPushButton[flat="true"]:hover, QPushButton[variant="ghost"]:hover {{
-        background-color: {surface_border};
+        background-color: {surface_page};
+    }}
+
+    QPushButton[flat="true"]:pressed, QPushButton[variant="ghost"]:pressed {{
+        background-color: {surface_secondary};
+    }}
+
+    QPushButton[flat="true"]:disabled, QPushButton[variant="ghost"]:disabled {{
+        background-color: transparent;
+        color: {text_tertiary};
+        border: 1px solid {border_secondary};
     }}
 
     QPushButton[danger="true"], QPushButton[variant="danger"] {{
         background-color: {danger};
-        color: {white};
+        color: {text_on_danger};
+        border: 1px solid {danger};
     }}
 
     QPushButton[danger="true"]:hover, QPushButton[variant="danger"]:hover {{
@@ -121,6 +139,13 @@ def build_stylesheet() -> str:
 
     QPushButton[danger="true"]:pressed, QPushButton[variant="danger"]:pressed {{
         background-color: {danger_pressed};
+        border: 1px solid {danger_pressed};
+    }}
+
+    QPushButton[danger="true"]:disabled, QPushButton[variant="danger"]:disabled {{
+        background-color: {disabled_fill};
+        color: {text_tertiary};
+        border: 1px solid {disabled_fill};
     }}
 
     /* A square, icon-only button (e.g. the Cashier working-page back
@@ -135,33 +160,57 @@ def build_stylesheet() -> str:
     }}
 
     /* ---- Focus (keyboard accessibility) ------------------------------
-       Qt's native "has-focus" decoration (QStyle::PE_FrameFocusRect) is
-       a dotted marching-ants rectangle that looks broken against this
-       app's flat, borderless design. The QSS "outline" family of
-       properties is the documented way to replace that native drawing
-       with a custom one -- it paints outside the border box (no layout
-       shift) and, once declared, Qt uses it instead of the dotted rect.
-       This keeps focus visible (never outline: none with nothing to
-       replace it) while looking intentional. */
+       Figma draws focus as a 2px border-focus border inside the box. QSS
+       has no "inside outline", so the border grows from 1px to 2px and the
+       padding shrinks by 1px to keep the box (and the text) where it was. */
 
-    QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
-        outline: 2px solid {amber_500};
-        outline-offset: 1px;
-        outline-radius: {radius_md}px;
+    QPushButton:focus {{
+        border: 2px solid {border_focus};
+        padding: {space_2_less}px {space_4_less}px;
     }}
 
-    /* ---- Inputs ------------------------------------------------------ */
+    /* ---- Inputs (Figma Input / Select) -------------------------------- */
 
-    QLineEdit, QComboBox, QSpinBox {{
+    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit {{
         background-color: {surface};
-        border: 1px solid {surface_border};
+        border: 1px solid {border_primary};
         border-radius: {radius_md}px;
-        padding: {space_2}px {space_3}px;
+        padding: 0px {space_3}px;
         min-height: {control_height_input}px;
+        font-size: {font_size_body}px;
+        selection-background-color: {surface_action_light};
+        selection-color: {text_primary};
     }}
 
-    QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{
-        border: 1px solid {primary_fill};
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+    QTextEdit:focus, QPlainTextEdit:focus {{
+        border: 2px solid {border_focus};
+        padding: 0px {space_3_less}px;
+    }}
+
+    QLineEdit[error="true"], QComboBox[error="true"], QSpinBox[error="true"] {{
+        border: 2px solid {border_error};
+        padding: 0px {space_3_less}px;
+    }}
+
+    QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
+    QDoubleSpinBox:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {{
+        background-color: {surface_secondary};
+        border: 1px solid {border_secondary};
+        color: {text_tertiary};
+    }}
+
+    /* Field label above an input: Label-2 Medium, secondary text. */
+    QLabel[role="fieldLabel"] {{
+        color: {text_secondary};
+        font-weight: 500;
+    }}
+
+    /* Inline validation message under an input: Caption-1 Medium. */
+    QLabel[role="fieldError"] {{
+        color: {text_error};
+        font-size: {font_size_caption}px;
+        font-weight: 500;
     }}
 
     /* ---- Labels -------------------------------------------------- */
@@ -196,39 +245,60 @@ def build_stylesheet() -> str:
 
     QLabel[variant="chip"] {{
         background-color: {surface};
-        border: 1px solid {surface_border};
+        border: 1px solid {border_primary};
         border-radius: {radius_pill}px;
-        padding: {space_1}px {space_3}px;
+        padding: {space_1}px {space_4}px;
     }}
 
+    /* Figma Badge: radius 4, 4/8 padding, Caption-1 SemiBold. `tone`
+       picks the fill/text pair; state is never color alone -- every badge
+       carries its own label text. */
     QLabel[variant="badge"] {{
-        background-color: {amber_100};
-        color: {text_on_amber};
+        background-color: {surface_action_light};
+        color: {text_primary};
         border-radius: {radius_sm}px;
-        padding: 2px {space_2}px;
+        padding: {space_1}px {space_2}px;
+        font-size: {font_size_caption}px;
         font-weight: 600;
     }}
 
-    /* ---- Chips (filter/category pills) -------------------------------- */
+    QLabel[variant="badge"][tone="success"] {{
+        background-color: {surface_success};
+        color: {text_success};
+    }}
+
+    QLabel[variant="badge"][tone="danger"] {{
+        background-color: {surface_error};
+        color: {text_error};
+    }}
+
+    QLabel[variant="badge"][tone="neutral"] {{
+        background-color: {surface_secondary};
+        color: {text_secondary};
+    }}
+
+    /* ---- Chips (Figma Chip: 32px pill, Label-2 SemiBold) -------------- */
 
     QPushButton[variant="chip"] {{
         background-color: {surface};
         color: {text_primary};
-        border: 1px solid {surface_border};
+        border: 1px solid {border_primary};
         border-radius: {radius_pill}px;
-        padding: {space_1}px {space_4}px;
+        padding: 0px {space_4}px;
         min-height: 32px;
+        max-height: 32px;
+        font-size: {font_size_body}px;
         font-weight: 600;
     }}
 
     QPushButton[variant="chip"]:hover {{
-        background-color: {background};
+        background-color: {surface_page};
     }}
 
     QPushButton[variant="chip"][selected="true"] {{
         background-color: {primary_fill};
         color: {primary_text};
-        border: none;
+        border: 1px solid {primary_fill};
     }}
 
     /* ---- Cards / surfaces ------------------------------------------- */
@@ -350,8 +420,10 @@ def build_stylesheet() -> str:
         background-color: transparent;
         color: {text_on_dark};
         text-align: right;
-        border-radius: {radius_md}px;
-        padding: {space_3}px {space_4}px;
+        border: none;
+        border-radius: 0px;
+        padding: 0px {space_4}px;
+        min-height: 48px;
         font-size: {font_size_subtitle}px;
         font-weight: 500;
     }}
@@ -360,9 +432,11 @@ def build_stylesheet() -> str:
         background-color: {sidebar_active};
     }}
 
+    /* Figma SidebarItem Active: inverse-hover fill, 3px action bar on the
+       right edge, Label-1 Bold in text-action. */
     #Sidebar QPushButton[active="true"], QWidget[variant="sidebar"] QPushButton[active="true"] {{
         background-color: {sidebar_active};
-        color: {amber_500};
+        color: {text_action};
         font-weight: 700;
         border-right: 3px solid {amber_500};
     }}
@@ -454,20 +528,42 @@ def build_stylesheet() -> str:
     /* ---- Tabs -------------------------------------------------- */
 
     QTabBar::tab {{
-        min-height: {header_min_height}px;
-        padding: {space_2}px {space_4}px;
-        margin-right: {space_1}px;
-        font-weight: 600;
+        min-height: 44px;
+        padding: 0px {space_4}px;
+        margin-right: 0px;
+        color: {text_secondary};
+        font-size: {font_size_subtitle}px;
+        font-weight: 500;
+        border-bottom: 2px solid transparent;
     }}
 
     QTabBar::tab:selected {{
-        color: {amber_900};
+        color: {text_action};
+        font-weight: 600;
         border-bottom: 2px solid {amber_500};
     }}
     """.format(
         font=FONT_FAMILY,
         font_size_body=tokens.FONT_SIZE_BODY,
         font_size_title=tokens.FONT_SIZE_TITLE,
+        font_size_caption=tokens.FONT_SIZE_CAPTION,
+        surface_page=tokens.SURFACE_PAGE,
+        surface_secondary=tokens.SURFACE_SECONDARY,
+        surface_action_light=tokens.SURFACE_ACTION_LIGHT,
+        surface_success=tokens.SURFACE_SUCCESS,
+        surface_error=tokens.SURFACE_ERROR,
+        border_primary=tokens.BORDER_PRIMARY,
+        border_secondary=tokens.BORDER_SECONDARY,
+        border_focus=tokens.BORDER_FOCUS,
+        border_error=tokens.DANGER,
+        text_tertiary=tokens.TEXT_TERTIARY,
+        text_action=tokens.TEXT_ACTION,
+        text_success=tokens.TEXT_SUCCESS,
+        text_error=tokens.TEXT_ERROR,
+        text_on_danger=tokens.TEXT_ON_DANGER,
+        space_2_less=tokens.SPACE_2 - 1,
+        space_3_less=tokens.SPACE_3 - 1,
+        space_4_less=tokens.SPACE_4 - 1,
         font_size_subtitle=tokens.FONT_SIZE_SUBTITLE,
         text_primary=tokens.TEXT_PRIMARY,
         text_secondary=tokens.TEXT_SECONDARY,
@@ -477,13 +573,11 @@ def build_stylesheet() -> str:
         background=tokens.BACKGROUND,
         surface=tokens.SURFACE,
         surface_border=tokens.SURFACE_BORDER,
-        white=tokens.WHITE,
         jet_black=tokens.JET_BLACK,
         black_300=tokens.BLACK_300,
         amber_100=tokens.AMBER_100,
         amber_300=tokens.AMBER_300,
         amber_500=tokens.AMBER_500,
-        amber_900=tokens.AMBER_900,
         header_min_height=40,
         primary_fill=tokens.PRIMARY_FILL,
         primary_fill_hover=tokens.PRIMARY_FILL_HOVER,
@@ -501,7 +595,6 @@ def build_stylesheet() -> str:
         success=tokens.SUCCESS,
         warning=tokens.WARNING,
         disabled_fill=tokens.DISABLED_FILL,
-        disabled_text=tokens.DISABLED_TEXT,
         sidebar_background=tokens.SIDEBAR_BACKGROUND,
         sidebar_active=tokens.SIDEBAR_ACTIVE,
         header_background=tokens.HEADER_BACKGROUND,
@@ -513,7 +606,6 @@ def build_stylesheet() -> str:
         space_2=tokens.SPACE_2,
         space_3=tokens.SPACE_3,
         space_4=tokens.SPACE_4,
-        control_height_primary=tokens.CONTROL_HEIGHT_PRIMARY,
         control_height_default=tokens.CONTROL_HEIGHT_DEFAULT,
         control_height_input=tokens.CONTROL_HEIGHT_INPUT,
         control_height_row=tokens.CONTROL_HEIGHT_ROW,

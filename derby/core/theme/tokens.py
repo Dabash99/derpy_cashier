@@ -72,7 +72,7 @@ GHOST_TEXT = TEXT_PRIMARY
 # must never be conveyed by color alone -- every usage pairs this with an
 # icon or label text, not color by itself.
 DANGER = "#B3261E"
-DANGER_PRESSED = "#8C1D17"
+DANGER_PRESSED = "#6B1712"
 DANGER_TINT = "#F6D4D1"  # light background for a flashing "alarm" card -- paired with DANGER text/border, never color alone
 SUCCESS = "#1E6F46"
 WARNING = AMBER_900
