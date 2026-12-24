@@ -31,7 +31,7 @@ from PySide2.QtWidgets import (
 from derby.core.db import ps_devices_repo
 from derby.core.i18n import ar
 from derby.core.theme import tokens
-from derby.core.theme.fonts import latin_numeric_font
+from derby.core.theme.fonts import numeric_font
 from derby.core.theme.scale import size_dialog
 from derby.core.utils.money import format_egp
 from derby.features.playstation import match_guard, ps_match_service
@@ -84,7 +84,7 @@ class PsMatchesDialog(QDialog):
 
         header = QHBoxLayout()
         self._count_label = QLabel("")
-        self._count_label.setFont(latin_numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
+        self._count_label.setFont(numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
         header.addWidget(self._count_label)
         self._next_label = QLabel("")
         self._next_label.setProperty("role", "title")

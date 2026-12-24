@@ -27,7 +27,7 @@ from PySide2.QtWidgets import (
 from derby.core.db import orders_repo, ps_devices_repo, ps_sessions_repo
 from derby.core.i18n import ar
 from derby.core.theme import tokens
-from derby.core.theme.fonts import latin_numeric_font
+from derby.core.theme.fonts import numeric_font
 from derby.core.theme.tab_bar import configure_tab_widget
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
@@ -88,7 +88,7 @@ class _DeviceCard(QFrame):
 
         self._elapsed_label = QLabel("")
         self._elapsed_label.setAlignment(Qt.AlignCenter)
-        self._elapsed_label.setFont(latin_numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
+        self._elapsed_label.setFont(numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
         self._elapsed_label.setMinimumHeight(tokens.FONT_SIZE_DISPLAY + tokens.SPACE_3)
         layout.addWidget(self._elapsed_label)
 
@@ -100,7 +100,7 @@ class _DeviceCard(QFrame):
         layout.addLayout(badges_row)
 
         self._price_label = QLabel("")
-        self._price_label.setFont(latin_numeric_font(14))
+        self._price_label.setFont(numeric_font(14))
         layout.addWidget(self._price_label)
 
         matches_row = QHBoxLayout()
@@ -113,7 +113,7 @@ class _DeviceCard(QFrame):
         layout.addLayout(matches_row)
 
         self._match_status_label = QLabel("")
-        self._match_status_label.setFont(latin_numeric_font(tokens.FONT_SIZE_SUBTITLE, bold=True))
+        self._match_status_label.setFont(numeric_font(tokens.FONT_SIZE_SUBTITLE, bold=True))
         self._match_status_label.setWordWrap(True)
         layout.addWidget(self._match_status_label)
         self._match_notice_label = QLabel("")
@@ -142,7 +142,7 @@ class _DeviceCard(QFrame):
 
         self._prepaid_countdown_label = QLabel("")
         self._prepaid_countdown_label.setAlignment(Qt.AlignCenter)
-        self._prepaid_countdown_label.setFont(latin_numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
+        self._prepaid_countdown_label.setFont(numeric_font(tokens.FONT_SIZE_DISPLAY, bold=True))
         layout.addWidget(self._prepaid_countdown_label)
 
         self._prepaid_progress = QProgressBar()

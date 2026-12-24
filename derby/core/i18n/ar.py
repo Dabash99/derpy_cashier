@@ -993,7 +993,7 @@ ABOUT_VERSION_LABEL = "الإصدار"
 ABOUT_DATA_FOLDER_LABEL = "مجلد البيانات"
 ABOUT_LICENSES_TITLE = "الخطوط والأيقونات"
 ABOUT_LICENSES_TEXT = (
-    "خط Cairo وخط Montserrat مرخّصان بموجب SIL Open Font License؛ "
+    "خط Cairo مرخّص بموجب SIL Open Font License؛ "
     "الشعار والأيقونات من تصميم ديربي."
 )
 

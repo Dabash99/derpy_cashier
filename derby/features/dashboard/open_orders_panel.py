@@ -32,7 +32,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.i18n import ar
 from derby.core.theme import tokens
-from derby.core.theme.fonts import latin_numeric_font
+from derby.core.theme.fonts import numeric_font
 from derby.core.theme.icons import icon, icon_mark_pixmap
 from derby.core.theme.styled import enable_styled_background
 from derby.core.utils import error_log
@@ -94,7 +94,7 @@ class _OpenOrderCardWidget(QFrame):
         layout.addLayout(header_row)
 
         self._elapsed_label = QLabel("")
-        self._elapsed_label.setFont(latin_numeric_font(tokens.FONT_SIZE_SUBTITLE, bold=True))
+        self._elapsed_label.setFont(numeric_font(tokens.FONT_SIZE_SUBTITLE, bold=True))
         layout.addWidget(self._elapsed_label)
 
         self._mode_label = QLabel("")

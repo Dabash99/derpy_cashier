@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide2.QtCore import Qt
 from PySide2.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from derby.core.theme.fonts import latin_numeric_font
+from derby.core.theme.fonts import numeric_font
 from derby.core.theme.styled import enable_styled_background
 
 
@@ -21,7 +21,7 @@ class StatTile(QWidget):
 
         self._value_label = QLabel("")
         self._value_label.setProperty("role", "title")
-        self._value_label.setFont(latin_numeric_font(18, bold=True))
+        self._value_label.setFont(numeric_font(18, bold=True))
         self._value_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self._value_label)
 
