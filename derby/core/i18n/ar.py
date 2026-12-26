@@ -153,6 +153,7 @@ MENU_TITLE = "المنيو"
 MENU_TAB_PRODUCTS = "المنتجات"
 MENU_TAB_ADDONS = "الإضافات"
 
+MENU_CATEGORIES_MANAGE_BUTTON = "إدارة الأقسام"
 MENU_CATEGORIES_TITLE = "الأقسام"
 MENU_CATEGORY_ADD_BUTTON = "إضافة قسم"
 MENU_CATEGORY_RENAME_BUTTON = "تعديل الاسم"

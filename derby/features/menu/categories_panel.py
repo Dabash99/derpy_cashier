@@ -7,13 +7,12 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide2.QtCore import Signal
+from PySide2.QtCore import Qt, Signal
 from PySide2.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -23,7 +22,6 @@ from PySide2.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -105,34 +103,47 @@ class CategoriesPanel(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        # Figma: a white 12px-radius card, 16px padding, bold heading.
+        # A horizontal strip above the products table: title, the categories as
+        # one scrollable row of chips, and a "manage" toggle that reveals the
+        # add / rename / move / activate / delete controls (unchanged, just
+        # collapsed so the strip stays ~64px tall).
         self.setProperty("variant", "card")
         enable_styled_background(self)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4)
-        layout.setSpacing(tokens.SPACE_2)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(tokens.SPACE_3, tokens.SPACE_2, tokens.SPACE_3, tokens.SPACE_2)
+        outer.setSpacing(tokens.SPACE_2)
 
+        strip = QHBoxLayout()
+        strip.setSpacing(tokens.SPACE_3)
         title = QLabel(ar.MENU_CATEGORIES_TITLE)
         title.setProperty("role", "blockTitle")
-        layout.addWidget(title)
+        strip.addWidget(title)
 
         self._list = QListWidget()
+        self._list.setProperty("chips", "true")
+        self._list.setFlow(QListWidget.LeftToRight)
+        self._list.setWrapping(False)
+        self._list.setSpacing(tokens.SPACE_2)
+        self._list.setFixedHeight(tokens.CHIP_STRIP_HEIGHT)
+        self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._list.setHorizontalScrollMode(QListWidget.ScrollPerPixel)
         self._list.currentItemChanged.connect(self._on_selection_changed)
-        layout.addWidget(self._list, 1)
+        strip.addWidget(self._list, 1)
 
-        # The action rows below (add/rename/move/activate/delete, now six
-        # rows deep with المحذوفة support) can need more height than a
-        # short window leaves this panel -- a plain QVBoxLayout would
-        # otherwise squeeze rows so hard their QSS-styled QLineEdits start
-        # overlapping (see test_ui_sweep's no-overlap check). A scroll
-        # area lets them keep their real size and simply scroll instead.
-        controls_scroll = QScrollArea()
-        controls_scroll.setWidgetResizable(True)
-        controls_scroll.setFrameShape(QFrame.NoFrame)
-        controls_host = QWidget()
-        controls_layout = QVBoxLayout(controls_host)
-        controls_scroll.setWidget(controls_host)
-        layout.addWidget(controls_scroll)
+        self._manage_button = QPushButton(ar.MENU_CATEGORIES_MANAGE_BUTTON)
+        self._manage_button.setCheckable(True)
+        self._manage_button.toggled.connect(lambda checked: self._controls_frame.setVisible(checked))
+        strip.addWidget(self._manage_button)
+        outer.addLayout(strip)
+
+        self._controls_frame = QWidget()
+        self._controls_frame.setProperty("variant", "plain")
+        self._controls_frame.setVisible(False)
+        controls_layout = QVBoxLayout(self._controls_frame)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.setSpacing(tokens.SPACE_2)
+        outer.addWidget(self._controls_frame)
 
         self._message_label = QLabel("")
         self._message_label.setProperty("role", "error")

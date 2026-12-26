@@ -204,7 +204,8 @@ class ProductsTable(QWidget):
             probe.setProperty("dense", "true")
             probe.ensurePolished()
             widths.append(probe.sizeHint().width())
-        return sum(widths) + _ACTION_SPACING * (len(widths) - 1) + 2 * _ACTION_MARGIN
+        # + _CELL_PADDING: the cell widget sits inside the item's padding too.
+        return sum(widths) + _ACTION_SPACING * (len(widths) - 1) + 2 * _ACTION_MARGIN + _CELL_PADDING
 
     def _name_column_widths(self):
         metrics = QFontMetrics(self._name_font())

@@ -151,6 +151,7 @@ CONTROL_HEIGHT_DEFAULT = 40   # ordinary buttons -- same height as inputs
 CONTROL_HEIGHT_INPUT = 40     # text inputs, combo boxes, spin boxes
 EMPTY_PLATE = 48              # Figma EmptyState icon plate
 MENU_SEARCH_WIDTH = 320       # Figma 05 Menu search field
+CHIP_STRIP_HEIGHT = 40        # menu categories strip (chips row)
 MENU_CATEGORIES_WIDTH = 240   # Figma card is 240; the extra room fits the existing category controls
 FIELD_WIDTH = 280             # Figma Input/Select width in filter rows
 CONTROL_HEIGHT_ROW = 44       # list/table rows

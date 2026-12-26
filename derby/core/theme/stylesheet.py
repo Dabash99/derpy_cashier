@@ -1044,6 +1044,28 @@ def build_stylesheet() -> str:
         border-radius: {radius_md}px;
     }}
 
+    /* Chips row (menu categories): each item is a Figma Chip. */
+    QListWidget[chips="true"] {{
+        border: none;
+        background: transparent;
+    }}
+
+    QListWidget[chips="true"]::item {{
+        min-height: 30px;
+        max-height: 30px;
+        padding: 0px {space_4}px;
+        border: 1px solid {border_primary};
+        border-radius: {radius_chip}px;
+        background-color: {surface};
+        font-weight: 600;
+    }}
+
+    QListWidget[chips="true"]::item:selected {{
+        background-color: {primary_fill};
+        color: {primary_text};
+        border: 1px solid {primary_fill};
+    }}
+
     QListWidget::item {{
         min-height: {control_height_row}px;
         padding: {space_2}px {space_3}px;
