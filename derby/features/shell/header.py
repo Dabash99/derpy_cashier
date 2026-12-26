@@ -1,12 +1,19 @@
-"""Top bar: cafe name, current user + role, and the manual lock button."""
+"""Top block of the sidebar: cafe name, current user + role, and the manual
+lock button.
+
+The Figma shell has no top bar -- the sidebar starts with the brand name --
+so this is no longer a full-width header. The user line and lock button are
+not drawn in the design but are existing behaviour, so they live here in the
+brand block instead of being dropped.
+"""
 from __future__ import annotations
 
-from PySide2.QtCore import QSize, Signal
-from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide2.QtCore import QSize, Qt, Signal
+from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from derby.core.db.users_repo import ROLE_OWNER
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import icons, tokens
 from derby.core.theme.styled import enable_styled_background
 
 
@@ -18,26 +25,30 @@ class Header(QWidget):
         self.setObjectName("Header")
         enable_styled_background(self)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 12, 20, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(
+            tokens.SIDEBAR_PADDING_X, tokens.SIDEBAR_PADDING_Y, tokens.SIDEBAR_PADDING_X, tokens.SPACE_3
+        )
+        layout.setSpacing(tokens.SPACE_2)
 
-        logo_label = QLabel()
-        logo_label.setPixmap(icons.icon_mark_pixmap("mono-white", 32))
-        layout.addWidget(logo_label)
+        # RTL: the first widget sits on the right edge, as in the design.
+        text_column = QVBoxLayout()
+        text_column.setSpacing(0)
 
-        self._cafe_name_label = QLabel(cafe_name)
-        self._cafe_name_label.setProperty("role", "title")
-        layout.addWidget(self._cafe_name_label)
-
-        layout.addStretch(1)
+        self._cafe_name_label = QLabel(cafe_name or ar.LOGIN_BRAND_NAME)
+        self._cafe_name_label.setProperty("role", "sidebarBrand")
+        text_column.addWidget(self._cafe_name_label)
 
         role_label = ar.HEADER_USER_ROLE_OWNER if role == ROLE_OWNER else ar.HEADER_USER_ROLE_CASHIER
         self._user_label = QLabel("{0} — {1}".format(user_name, role_label))
-        self._user_label.setProperty("role", "subtitle")
-        layout.addWidget(self._user_label)
+        self._user_label.setProperty("role", "sidebarUser")
+        text_column.addWidget(self._user_label)
+        layout.addLayout(text_column, 1)
 
-        lock_button = QPushButton(ar.HEADER_LOCK_BUTTON)
+        lock_button = QPushButton()
+        lock_button.setProperty("variant", "sidebarIcon")
         lock_button.setIcon(icons.icon("lock", variant="light"))
-        lock_button.setIconSize(QSize(18, 18))
+        lock_button.setIconSize(QSize(20, 20))
+        lock_button.setToolTip(ar.HEADER_LOCK_BUTTON)
+        lock_button.setCursor(Qt.PointingHandCursor)
         lock_button.clicked.connect(self.lock_requested.emit)
-        layout.addWidget(lock_button)
+        layout.addWidget(lock_button, 0, Qt.AlignTop)

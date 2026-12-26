@@ -281,7 +281,11 @@ def test_rtl_sidebar_is_right_of_content_at_both_sizes(qapp, db_conn, tmp_path):
         mw.resize(*size)
         mw.show()
         qapp.processEvents()
-        assert mw._sidebar.x() > mw._content_stack.x(), "sidebar must be to the right of the content area"
+        # The sidebar now sits inside a column (brand block + nav), so compare
+        # window coordinates rather than each widget's x() within its parent.
+        sidebar_x = mw._sidebar.mapTo(mw, mw._sidebar.rect().topLeft()).x()
+        content_x = mw._content_stack.mapTo(mw, mw._content_stack.rect().topLeft()).x()
+        assert sidebar_x > content_x, "sidebar must be to the right of the content area"
         mw.close()
 
 

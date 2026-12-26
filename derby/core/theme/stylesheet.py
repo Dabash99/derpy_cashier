@@ -366,9 +366,11 @@ def build_stylesheet() -> str:
         font-weight: 700;
     }}
 
+    /* Figma Banner: warning fill, 2px amber bottom edge, radius 8. */
     QWidget[variant="banner"] {{
-        background-color: {amber_100};
-        border-bottom: 1px solid {amber_300};
+        background-color: {surface_warning};
+        border-bottom: 2px solid {amber_300};
+        border-radius: {radius_md}px;
     }}
 
     /* ---- Sidebar / header -------------------------------------------- */
@@ -419,11 +421,12 @@ def build_stylesheet() -> str:
     #Sidebar QPushButton, QWidget[variant="sidebar"] QPushButton {{
         background-color: transparent;
         color: {text_on_dark};
-        text-align: right;
+        text-align: left;
         border: none;
         border-radius: 0px;
         padding: 0px {space_4}px;
-        min-height: 48px;
+        min-height: {sidebar_item_height}px;
+        max-height: {sidebar_item_height}px;
         font-size: {font_size_subtitle}px;
         font-weight: 500;
     }}
@@ -441,29 +444,41 @@ def build_stylesheet() -> str:
         border-right: 3px solid {amber_500};
     }}
 
-    #Header, QWidget[variant="header"] {{
+    #SidebarColumn, #Header, QWidget[variant="header"] {{
         background-color: {header_background};
         color: {text_on_dark};
     }}
 
+    /* Brand block (Figma sidebar title: Title-2 Bold, cream). */
     #Header QLabel, QWidget[variant="header"] QLabel {{
         color: {text_on_dark};
         background-color: transparent;
     }}
 
-    #Header QLabel[role="subtitle"], QWidget[variant="header"] QLabel[role="subtitle"] {{
-        color: {text_on_dark_muted};
+    #Header QLabel[role="sidebarBrand"] {{
+        font-size: {font_size_title}px;
+        font-weight: 700;
     }}
 
-    #Header QPushButton, QWidget[variant="header"] QPushButton {{
-        background-color: transparent;
-        color: {text_on_dark};
-        border: 1px solid {text_on_dark_muted};
-        min-height: {control_height_default}px;
+    #Header QLabel[role="sidebarUser"] {{
+        color: {text_on_dark_muted};
+        font-size: {font_size_caption}px;
         font-weight: 500;
     }}
 
-    #Header QPushButton:hover, QWidget[variant="header"] QPushButton:hover {{
+    /* Icon-only button on the black sidebar (Figma IconButton, hover fill). */
+    #Header QPushButton[variant="sidebarIcon"] {{
+        background-color: transparent;
+        border: none;
+        border-radius: {radius_md}px;
+        padding: 0px;
+        min-width: 36px;
+        max-width: 36px;
+        min-height: 36px;
+        max-height: 36px;
+    }}
+
+    #Header QPushButton[variant="sidebarIcon"]:hover {{
         background-color: {sidebar_active};
     }}
 
@@ -597,9 +612,11 @@ def build_stylesheet() -> str:
         font_size_title=tokens.FONT_SIZE_TITLE,
         font_size_caption=tokens.FONT_SIZE_CAPTION,
         radius_xl=tokens.RADIUS_XL,
+        sidebar_item_height=tokens.SIDEBAR_ITEM_HEIGHT,
         keypad_w=tokens.KEYPAD_KEY_WIDTH - 2,
         keypad_h=tokens.KEYPAD_KEY_HEIGHT - 2,
         surface_page=tokens.SURFACE_PAGE,
+        surface_warning=tokens.SURFACE_WARNING,
         surface_secondary=tokens.SURFACE_SECONDARY,
         surface_action_light=tokens.SURFACE_ACTION_LIGHT,
         surface_success=tokens.SURFACE_SUCCESS,

@@ -2,6 +2,9 @@
 PNGs the app loads with QIcon/QPixmap (CLAUDE.md: no QtSvg in derby/).
 
 Input : assets/icons_src/<name>.svg   (downloaded from Figma, one per icon)
+        A file named <name>.flipv.svg is flipped vertically while rendering:
+        Figma exports some glyphs rotated 180deg + mirrored inside the
+        component, and the flip puts them back the way the design shows them.
 Output: assets/brand/icons/<name>-<variant>-<size>-<1x|2x>.png
 
 The Figma SVGs bake in one fill color, so each variant is made by rewriting
@@ -71,7 +74,10 @@ def recolor(svg_text: str, color: str) -> str:
     return _COLOR_ATTR.sub(repl, svg_text)
 
 
-def render(svg_text: str, size: int) -> QImage:
+FLIP_SUFFIX = ".flipv"
+
+
+def render(svg_text: str, size: int, flip_vertical: bool = False) -> QImage:
     renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
     image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
@@ -81,6 +87,9 @@ def render(svg_text: str, size: int) -> QImage:
     height = natural.height() * scale
     painter = QPainter(image)
     painter.setRenderHint(QPainter.Antialiasing)
+    if flip_vertical:
+        painter.translate(0, size)
+        painter.scale(1, -1)
     renderer.render(painter, QRectF((size - width) / 2.0, (size - height) / 2.0, width, height))
     painter.end()
     return image
@@ -97,10 +106,15 @@ def main(argv) -> int:
         print("unknown variant(s): {0}".format(", ".join(unknown)))
         return 1
     names = argv or sorted(p.stem for p in SRC_DIR.glob("*.svg"))
+    names = [name[: -len(FLIP_SUFFIX)] if name.endswith(FLIP_SUFFIX) else name for name in names]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     count = 0
     for name in names:
         svg_path = SRC_DIR / "{0}.svg".format(name)
+        flip = False
+        if not svg_path.exists():
+            svg_path = SRC_DIR / "{0}{1}.svg".format(name, FLIP_SUFFIX)
+            flip = True
         if not svg_path.exists():
             print("missing source: {0}".format(svg_path))
             return 1
@@ -111,7 +125,7 @@ def main(argv) -> int:
             for size in SIZES:
                 for label, scale in (("1x", 1), ("2x", 2)):
                     path = OUT_DIR / "{0}-{1}-{2}-{3}.png".format(name, variant, size, label)
-                    render(tinted, size * scale).save(str(path), "PNG")
+                    render(tinted, size * scale, flip).save(str(path), "PNG")
                     count += 1
     print("wrote {0} PNGs for {1} icons".format(count, len(names)))
     return 0

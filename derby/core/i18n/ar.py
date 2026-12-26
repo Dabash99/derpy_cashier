@@ -776,7 +776,7 @@ DASHBOARD_EXTERNAL_BACKUP_WARNING = "متأخرة"
 DASHBOARD_EXTERNAL_BACKUP_MISSING = "غير موجودة"
 
 # --- Phase 11 Part C: shifts / employees / attendance / payroll ---------
-SIDEBAR_SHIFTS_EMPLOYEES = "الورديات والموظفين"
+SIDEBAR_SHIFTS_EMPLOYEES = "الورديات والموظفون"
 SHIFTS_TAB_TITLE = "الوردية"
 SHIFTS_EMPLOYEES_TAB_TITLE = "الموظفون"
 SHIFTS_ATTENDANCE_TAB_TITLE = "الحضور والانصراف"

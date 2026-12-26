@@ -38,7 +38,7 @@ AMBER_100 = "#F5D18A"
 # ---------------------------------------------------------------------------
 
 # Surfaces
-BACKGROUND = CREAM
+BACKGROUND = "#EFEBE5"   # Figma surface-secondary: the app/page background (cream is only hover)
 SURFACE = WHITE
 SURFACE_BORDER = BLACK_100
 SIDEBAR_BACKGROUND = JET_BLACK
@@ -85,8 +85,8 @@ DISABLED_TEXT = BLACK_300
 # Figma "Mapped" variables not covered above (names are the Figma ones).
 # ---------------------------------------------------------------------------
 
-SURFACE_PAGE = CREAM                 # surface-page
-SURFACE_SECONDARY = "#EFEBE5"        # surface-secondary / border-subtle
+SURFACE_PAGE = CREAM                 # surface-page (hover fills)
+SURFACE_SECONDARY = BACKGROUND      # surface-secondary / border-subtle
 SURFACE_ACTION_LIGHT = "#FAE8C4"     # surface-action-light
 SURFACE_SUCCESS = "#E7F6EE"          # surface-success
 SURFACE_ERROR = "#F1D3D2"            # surface-error
@@ -179,3 +179,10 @@ FONT_WEIGHT_BOLD = 700
 
 KEYPAD_KEY_WIDTH = 96
 KEYPAD_KEY_HEIGHT = 48
+
+SIDEBAR_WIDTH = 240
+SIDEBAR_PADDING_X = 12
+SIDEBAR_PADDING_Y = 24
+SIDEBAR_ITEM_HEIGHT = 44
+SIDEBAR_ITEM_GAP = 0
+ICON_SIZE = 24

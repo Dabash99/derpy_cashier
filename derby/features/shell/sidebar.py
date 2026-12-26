@@ -5,7 +5,7 @@ from PySide2.QtCore import QSize, Qt, Signal
 from PySide2.QtWidgets import QFrame, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import icons, tokens
 from derby.core.theme.styled import enable_styled_background
 from derby.features.auth import permissions
 
@@ -15,34 +15,25 @@ def _everyone(_role: str) -> bool:
 
 
 # (key, label, icon name in assets/brand/icons, phase-if-not-built-yet, permission check)
-# "daily_stats" (الرئيسية) is first on purpose: Phase 9 makes it the
-# default landing route for every role, with the new-invoice flow and
-# live tiles at its top (see daily_stats_screen.py) -- "إحصائيات اليوم"
-# is now a section within it, not a separate page.
+# Icons are the Figma set (tools/render_figma_icons.py). "daily_stats"
+# (الرئيسية) is first on purpose: it is the default landing route for every
+# role. Order and labels follow the Figma sidebar exactly.
 SECTIONS = [
-    ("daily_stats", ar.SIDEBAR_HOME, "reports", None, _everyone),
-    ("menu", ar.SIDEBAR_MENU, "menu", None, permissions.can_manage_menu),
-    ("pos", ar.SIDEBAR_CASHIER, "cashier", None, permissions.use_pos),
-    ("tables", ar.SIDEBAR_TABLES, "tables", None, permissions.view_tables),
-    ("sales_log", ar.SIDEBAR_SALES_LOG, "sales_log", None, permissions.view_sales_today),
-    ("playstation", ar.SIDEBAR_PLAYSTATION, "playstation", None, permissions.use_ps),
-    # No dedicated icon asset exists yet for inventory/drawer -- reusing
-    # "expenses" (closest existing shape) rather than leaving the
-    # sidebar button iconless; swap for a real icon once one is
-    # rendered via tools/render_assets.py.
-    ("inventory", ar.SIDEBAR_INVENTORY, "expenses", None, permissions.manage_inventory),
-    ("drawer", ar.SIDEBAR_DRAWER, "expenses", None, permissions.view_drawer),
-    ("expenses", ar.SIDEBAR_EXPENSES, "expenses", None, permissions.can_access_expenses),
-    # No dedicated icon asset exists yet for supplies -- reusing "expenses"
-    # (closest existing shape) rather than leaving the sidebar button
-    # iconless; swap this for a real icon once one is rendered via
-    # tools/render_assets.py.
-    ("supplies", ar.SIDEBAR_SUPPLIES, "expenses", None, permissions.view_supplies),
-    ("reports", ar.SIDEBAR_REPORTS, "reports", None, permissions.can_access_reports),
-    ("customers", ar.SIDEBAR_CUSTOMERS, "user", None, permissions.view_customers),
-    ("shifts_employees", ar.SIDEBAR_SHIFTS_EMPLOYEES, "cashier", None, permissions.view_shift_report),
-    ("audit_log", ar.SIDEBAR_AUDIT_LOG, "reports", None, permissions.view_audit_log),
-    ("settings", ar.SIDEBAR_SETTINGS, "settings", None, permissions.can_access_settings),
+    ("daily_stats", ar.SIDEBAR_HOME, "home-01", None, _everyone),
+    ("menu", ar.SIDEBAR_MENU, "coffee-01", None, permissions.can_manage_menu),
+    ("pos", ar.SIDEBAR_CASHIER, "shopping-cart-01", None, permissions.use_pos),
+    ("tables", ar.SIDEBAR_TABLES, "dining-table", None, permissions.view_tables),
+    ("sales_log", ar.SIDEBAR_SALES_LOG, "invoice-01", None, permissions.view_sales_today),
+    ("playstation", ar.SIDEBAR_PLAYSTATION, "game-controller", None, permissions.use_ps),
+    ("inventory", ar.SIDEBAR_INVENTORY, "package", None, permissions.manage_inventory),
+    ("drawer", ar.SIDEBAR_DRAWER, "safe", None, permissions.view_drawer),
+    ("expenses", ar.SIDEBAR_EXPENSES, "wallet-01", None, permissions.can_access_expenses),
+    ("supplies", ar.SIDEBAR_SUPPLIES, "shopping-basket-03", None, permissions.view_supplies),
+    ("reports", ar.SIDEBAR_REPORTS, "chart", None, permissions.can_access_reports),
+    ("customers", ar.SIDEBAR_CUSTOMERS, "user-multiple", None, permissions.view_customers),
+    ("shifts_employees", ar.SIDEBAR_SHIFTS_EMPLOYEES, "calendar-03", None, permissions.view_shift_report),
+    ("audit_log", ar.SIDEBAR_AUDIT_LOG, "lock-key", None, permissions.view_audit_log),
+    ("settings", ar.SIDEBAR_SETTINGS, "settings-01", None, permissions.can_access_settings),
 ]
 
 
@@ -70,37 +61,42 @@ class Sidebar(QWidget):
         scroll_area.setWidgetResizable(True)
         scroll_area.setFrameShape(QFrame.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # Wheel-scrollable if the window is ever too short, but no visible bar:
+        # the design has none and at 768px the 15 items fit without it.
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll_area.setObjectName("SidebarScrollArea")
 
         host = QWidget()
         host.setObjectName("SidebarScrollHost")
         layout = QVBoxLayout(host)
-        layout.setContentsMargins(8, 16, 8, 16)
-        layout.setSpacing(4)
+        layout.setContentsMargins(tokens.SIDEBAR_PADDING_X, 0, tokens.SIDEBAR_PADDING_X, tokens.SPACE_3)
+        layout.setSpacing(tokens.SIDEBAR_ITEM_GAP)
 
         for key, label, icon_name, _phase, allowed in SECTIONS:
             if not allowed(role):
                 continue
             button = QPushButton(label)
-            # "light" (cream stroke) icon variant, to sit on the black
-            # sidebar background -- see docs/BRAND.md.
+            # Cream icon on the black sidebar; the active item swaps to the
+            # "action" variant in set_active().
             button.setIcon(icons.icon(icon_name, variant="light"))
-            button.setIconSize(QSize(20, 20))
+            button.setIconSize(QSize(tokens.ICON_SIZE, tokens.ICON_SIZE))
+            button.setCursor(Qt.PointingHandCursor)
+            button.setProperty("iconName", icon_name)
             button.clicked.connect(lambda _checked=False, k=key: self.navigate.emit(k))
             layout.addWidget(button)
             self._buttons[key] = button
 
         layout.addStretch(1)
         scroll_area.setWidget(host)
-        # QScrollArea's own size hint ignores the vertical scrollbar that
-        # appears on a short window (1024x768), so the viewport ended up
-        # narrower than the buttons and every label was clipped. Reserve
-        # the scrollbar's width on top of the buttons' natural width.
-        scroll_area.setMinimumWidth(host.sizeHint().width() + scroll_area.verticalScrollBar().sizeHint().width())
+        # Fixed 240px like the Figma sidebar. The scroll area only matters if
+        # the window is ever shorter than the 15 items (min height is 768).
+        self.setFixedWidth(tokens.SIDEBAR_WIDTH)
         outer.addWidget(scroll_area)
 
     def set_active(self, key: str) -> None:
         for button_key, button in self._buttons.items():
-            button.setProperty("active", "true" if button_key == key else "false")
+            is_active = button_key == key
+            button.setProperty("active", "true" if is_active else "false")
+            button.setIcon(icons.icon(button.property("iconName"), variant="action" if is_active else "light"))
             button.style().unpolish(button)
             button.style().polish(button)

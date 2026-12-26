@@ -21,7 +21,7 @@ from PySide2.QtWidgets import (
 )
 
 from derby.core import audit_service
-from derby.core.db import users_repo
+from derby.core.db import settings_repo, users_repo
 from derby.core.i18n import ar
 from derby.core.theme import icons, tokens
 from derby.features.auth import lockout
@@ -74,7 +74,7 @@ class LoginScreen(QWidget):
         brand = QHBoxLayout()
         brand.setSpacing(tokens.SPACE_3)
         brand.setAlignment(Qt.AlignCenter)
-        brand_name = QLabel(ar.LOGIN_BRAND_NAME)
+        brand_name = QLabel(settings_repo.get(self._conn, "cafe_name", "") or ar.LOGIN_BRAND_NAME)
         brand_name.setProperty("role", "brand")
         mark = QLabel()
         mark.setProperty("variant", "brandMark")

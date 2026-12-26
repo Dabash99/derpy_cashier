@@ -25,6 +25,8 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import settings_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
+from derby.core.theme.styled import enable_styled_background
 from derby.core.utils import error_log
 from derby.features.audit.audit_log_screen import AuditLogScreen
 from derby.features.auth import permissions
@@ -64,11 +66,10 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         self.setWindowTitle(ar.APP_TITLE)
         # A floor, not a fixed size -- the window itself always opens
-        # maximized/fullscreen (see apply_window_mode()); this just keeps
-        # it from becoming unusably small if it is ever un-maximized and
-        # dragged small (and matches the settings tab bar's own minimum
-        # width, see tests/test_tab_bar_and_titles.py).
-        self.setMinimumSize(1024, 680)
+        # maximized/fullscreen (see apply_window_mode()). 1366x768 is the
+        # Figma design size: layouts stretch above it, nothing is designed
+        # below it.
+        self.setMinimumSize(1366, 768)
         self._conn = conn
         self._user = user
         self._idle_timer = idle_timer
@@ -86,32 +87,42 @@ class MainWindow(QMainWindow):
         self._build_screens()
 
         central = QWidget()
-        outer_layout = QVBoxLayout(central)
-        outer_layout.setContentsMargins(0, 0, 0, 0)
-        outer_layout.setSpacing(0)
-        outer_layout.addWidget(self._header)
+        # Qt mirrors a QHBoxLayout's visual order under RTL layoutDirection,
+        # so the widget added FIRST lands at the reading-start edge, which is
+        # the right side in RTL. The sidebar column is added first so it
+        # sits on the right, as in the design (there is no top bar: the
+        # Header is the brand block at the top of that column).
+        body_layout = QHBoxLayout(central)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+
+        sidebar_column = QWidget()
+        sidebar_column.setObjectName("SidebarColumn")
+        enable_styled_background(sidebar_column)
+        sidebar_column.setFixedWidth(tokens.SIDEBAR_WIDTH)
+        sidebar_layout = QVBoxLayout(sidebar_column)
+        sidebar_layout.setContentsMargins(0, 0, 0, 0)
+        sidebar_layout.setSpacing(0)
+        sidebar_layout.addWidget(self._header)
+        sidebar_layout.addWidget(self._sidebar, 1)
+        body_layout.addWidget(sidebar_column)
+
+        content_column = QVBoxLayout()
+        content_column.setContentsMargins(0, 0, 0, 0)
+        content_column.setSpacing(0)
 
         self._closing_banner = None
         if permissions.view_reports(user["role"]):
             self._closing_banner = ClosingBannerWidget(conn, user)
-            outer_layout.addWidget(self._closing_banner)
+            content_column.addWidget(self._closing_banner)
 
         # Visible for every role (not owner-only, unlike the closing
         # banner above) -- a cashier is exactly who needs to see "وقت
         # بلايستيشن انتهى" and act on it from whatever screen they are on.
         self._prepaid_alarm_banner = PrepaidAlarmBanner(conn, user)
-        outer_layout.addWidget(self._prepaid_alarm_banner)
-
-        # Qt mirrors a QHBoxLayout's visual order under RTL layoutDirection,
-        # so the widget added FIRST lands at the reading-start edge, which is
-        # the right side in RTL. The sidebar must be added first so it sits
-        # on the right, next to the content titles.
-        body_layout = QHBoxLayout()
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(0)
-        body_layout.addWidget(self._sidebar)
-        body_layout.addWidget(self._content_stack, 1)
-        outer_layout.addLayout(body_layout)
+        content_column.addWidget(self._prepaid_alarm_banner)
+        content_column.addWidget(self._content_stack, 1)
+        body_layout.addLayout(content_column, 1)
 
         self.setCentralWidget(central)
         self._navigate_to_default()
