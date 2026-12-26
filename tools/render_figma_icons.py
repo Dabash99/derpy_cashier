@@ -7,8 +7,9 @@ Output: assets/brand/icons/<name>-<variant>-<size>-<1x|2x>.png
 The Figma SVGs bake in one fill color, so each variant is made by rewriting
 every fill/stroke color to a color taken from derby/core/theme/tokens.py
 (the SVG's own opacity attributes are kept, so duotone icons stay duotone).
-Each glyph is drawn at 21.5/24 of the canvas, centred -- the same inset the
-Figma "Icon" frame (24px, 5.21% padding) uses.
+Each glyph keeps its own SVG size (e.g. 21.5 x 19.5 on Figma's 24px icon
+frame) scaled by canvas/24 and centred -- the same inset the Figma "Icon"
+frame uses -- so non-square glyphs are never stretched.
 
 Usage:
     .venv\\Scripts\\python.exe tools\\render_figma_icons.py [--variants a,b] [name ...]
@@ -36,7 +37,7 @@ SRC_DIR = PROJECT_ROOT / "assets" / "icons_src"
 OUT_DIR = PROJECT_ROOT / "assets" / "brand" / "icons"
 
 SIZES = (20, 24)
-GLYPH_RATIO = 21.5 / 24.0
+FIGMA_ICON_FRAME = 24.0
 
 # variant name -> color (all from tokens). "dark"/"light" keep the names the
 # existing icons.icon() callers already use.
@@ -74,11 +75,13 @@ def render(svg_text: str, size: int) -> QImage:
     renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
     image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
-    glyph = size * GLYPH_RATIO
-    offset = (size - glyph) / 2.0
+    scale = size / FIGMA_ICON_FRAME
+    natural = renderer.viewBoxF().size()
+    width = natural.width() * scale
+    height = natural.height() * scale
     painter = QPainter(image)
     painter.setRenderHint(QPainter.Antialiasing)
-    renderer.render(painter, QRectF(offset, offset, glyph, glyph))
+    renderer.render(painter, QRectF((size - width) / 2.0, (size - height) / 2.0, width, height))
     painter.end()
     return image
 

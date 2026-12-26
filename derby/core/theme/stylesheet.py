@@ -467,6 +467,55 @@ def build_stylesheet() -> str:
         background-color: {sidebar_active};
     }}
 
+    /* ---- Login (Figma 03 Auth / Login) -------------------------------- */
+
+    #LoginScreen {{
+        background-color: {surface_secondary};
+    }}
+
+    QFrame[variant="authCard"] {{
+        background-color: {surface};
+        border: 1px solid {border_primary};
+        border-radius: {radius_xl}px;
+    }}
+
+    QFrame[variant="authCard"] QLabel {{
+        background-color: transparent;
+    }}
+
+    QLabel[role="brand"] {{
+        font-size: 26px;
+        font-weight: 700;
+    }}
+
+    QFrame[variant="authCard"] QLabel[variant="brandMark"] {{
+        background-color: {primary_fill};
+        border-radius: {radius_lg}px;
+    }}
+
+    QLabel[role="pinPrompt"] {{
+        font-size: {font_size_subtitle}px;
+        font-weight: 700;
+    }}
+
+    /* Figma KeypadKey: 96x48 outer, Title-2 SemiBold. Size lives here, not
+       in setFixedSize(): Qt re-derives min/max size from the stylesheet when
+       a widget is polished and would overwrite it. QSS sizes exclude the
+       1px border, hence the "- 2". */
+    QPushButton[variant="keypad"] {{
+        font-size: {font_size_title}px;
+        font-weight: 600;
+        padding: 0px;
+        min-width: {keypad_w}px;
+        max-width: {keypad_w}px;
+        min-height: {keypad_h}px;
+        max-height: {keypad_h}px;
+    }}
+
+    #LoginKeypad {{
+        background-color: transparent;
+    }}
+
     /* ---- Tables -------------------------------------------------- */
 
     QTableWidget, QTableView, QWidget[variant="table"] {{
@@ -547,6 +596,9 @@ def build_stylesheet() -> str:
         font_size_body=tokens.FONT_SIZE_BODY,
         font_size_title=tokens.FONT_SIZE_TITLE,
         font_size_caption=tokens.FONT_SIZE_CAPTION,
+        radius_xl=tokens.RADIUS_XL,
+        keypad_w=tokens.KEYPAD_KEY_WIDTH - 2,
+        keypad_h=tokens.KEYPAD_KEY_HEIGHT - 2,
         surface_page=tokens.SURFACE_PAGE,
         surface_secondary=tokens.SURFACE_SECONDARY,
         surface_action_light=tokens.SURFACE_ACTION_LIGHT,

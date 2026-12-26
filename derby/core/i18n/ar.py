@@ -21,7 +21,8 @@ SETUP_ERROR_PIN_MISMATCH = "الرقمان السريان غير متطابقي�
 
 # --- Login screen ---------------------------------------------------------
 LOGIN_TITLE = "تسجيل الدخول"
-LOGIN_ENTER_PIN = "ادخل الرقم السري"
+LOGIN_BRAND_NAME = "Y&K Gaming Café"
+LOGIN_ENTER_PIN = "أدخل الـ PIN"
 LOGIN_BUTTON = "دخول"
 LOGIN_CLEAR_BUTTON = "مسح"
 LOGIN_ERROR_WRONG_PIN = "الرقم السري غير صحيح"

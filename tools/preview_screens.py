@@ -11,6 +11,10 @@ DERBY_DATA_DIR/DERBY_DOCS_DIR -- never %APPDATA%, never Documents\\Derby.
 
 Usage:
     .venv\\Scripts\\python.exe tools\\preview_screens.py
+
+Optional environment variables:
+    PREVIEW_ONLY=auth_login_screen,shell_owner   only these labels
+    PREVIEW_SIZE=1366x768                        window size for every grab
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = PROJECT_ROOT / "build" / "preview"
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from PySide2.QtCore import Qt  # noqa: E402
 from PySide2.QtWidgets import QApplication  # noqa: E402
 
 from derby.core.db import (  # noqa: E402
@@ -143,7 +148,21 @@ def _seed(conn) -> dict:
     }
 
 
+def _wanted(label: str) -> bool:
+    only = os.environ.get("PREVIEW_ONLY", "").strip()
+    return not only or label in [item.strip() for item in only.split(",")]
+
+
+def _size_override(default):
+    text = os.environ.get("PREVIEW_SIZE", "").strip()
+    if not text:
+        return default
+    width, height = text.lower().split("x")
+    return (int(width), int(height))
+
+
 def _save(widget, name: str, size=(1100, 720)) -> None:
+    size = _size_override(size)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     widget.resize(*size)
     widget.show()
@@ -161,6 +180,8 @@ def _save(widget, name: str, size=(1100, 720)) -> None:
 
 
 def _try(label: str, build_fn) -> None:
+    if not _wanted(label):
+        return
     ATTEMPTED.append(label)
     try:
         widget = build_fn()
@@ -182,6 +203,8 @@ def _try_shell_chrome(label_prefix: str, conn, user, db_path) -> None:
     background-color unless Qt.WA_StyledBackground is set (see
     derby/core/theme/styled.py). Fixed at the source, so the whole
     window can be grabbed directly now."""
+    if not _wanted(label_prefix):
+        return
     ATTEMPTED.append(label_prefix)
     try:
         app = QApplication.instance()
@@ -200,6 +223,7 @@ def _try_shell_chrome(label_prefix: str, conn, user, db_path) -> None:
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     load_bundled_fonts()
+    app.setLayoutDirection(Qt.RightToLeft)
     app.setStyleSheet(build_stylesheet())
 
     db_path = _work_dir / "preview.db"

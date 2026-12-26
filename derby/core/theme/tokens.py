@@ -172,3 +172,10 @@ FONT_WEIGHT_REGULAR = 400
 FONT_WEIGHT_MEDIUM = 500
 FONT_WEIGHT_SEMIBOLD = 600
 FONT_WEIGHT_BOLD = 700
+
+# ---------------------------------------------------------------------------
+# Component sizes taken from Figma (outer size, border included)
+# ---------------------------------------------------------------------------
+
+KEYPAD_KEY_WIDTH = 96
+KEYPAD_KEY_HEIGHT = 48
