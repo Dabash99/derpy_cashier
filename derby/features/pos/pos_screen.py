@@ -7,19 +7,24 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide2.QtCore import QSize, Signal
+from PySide2.QtCore import QSize, Qt, Signal
 from PySide2.QtWidgets import (
     QDialog,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
+from derby.core.components.rtl import align_reading_start
 from derby.core.db import (
     addons_repo,
     orders_repo,
@@ -30,6 +35,8 @@ from derby.core.db import (
 )
 from derby.core.i18n import ar
 from derby.core.theme import icons, tokens
+from derby.core.utils.money import format_egp
+from derby.core.utils.time_utils import parse_utc_iso, to_cairo
 from derby.features.playstation.ps_player_dialogs import PlayerPickDialog
 from derby.features.pos import orders_service
 from derby.features.pos.addon_dialog import AddonDialog
@@ -39,6 +46,7 @@ from derby.features.pos.discount_dialog import DiscountDialog
 from derby.features.pos.invoice_dialog import print_invoice
 from derby.features.pos.payment_dialog import PaymentDialog
 from derby.features.pos.product_grid import ProductGrid
+from derby.features.tables import table_card
 
 
 class PosScreen(QWidget):
@@ -86,23 +94,65 @@ class PosScreen(QWidget):
     # --- chooser (no order selected yet) ------------------------------------
 
     def _build_chooser_page(self) -> QWidget:
+        # Same components as the Tables screen: title, "طلب جديد" panel for
+        # takeaway, then TableCards in 3 equal columns. Clicking a card
+        # opens the same working page as before (open_table handles both a
+        # free table -> pending page and a busy one -> its open order).
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
-        layout.setSpacing(tokens.SPACE_4)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, 0)
+        outer.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.POS_TITLE)
         title.setProperty("role", "pageTitle")
-        layout.addWidget(title)
+        outer.addWidget(title)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(scroll, 1)
+        body = QWidget()
+        body.setProperty("variant", "plain")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
+        scroll.setWidget(body)
+
+        panel = QFrame()
+        panel.setProperty("variant", "panel")
+        panel_layout = QVBoxLayout(panel)
+        inset = tokens.SPACE_4 - 1
+        panel_layout.setContentsMargins(inset, inset, inset, inset)
+        panel_layout.setSpacing(tokens.SPACE_3)
+        panel_title = QLabel(ar.TABLES_NEW_ORDER_SECTION_TITLE)
+        panel_title.setProperty("role", "sectionTitle")
+        align_reading_start(panel_title)
+        panel_layout.addWidget(panel_title)
+        new_order_row = QHBoxLayout()
+        new_order_row.setSpacing(tokens.SPACE_3)
+        self._takeaway_label_input = QLineEdit()
+        self._takeaway_label_input.setPlaceholderText(ar.TABLES_TAKEAWAY_INPUT_PLACEHOLDER)
+        self._takeaway_label_input.returnPressed.connect(self._on_takeaway_clicked)
+        new_order_row.addWidget(
+            LabeledField(ar.TABLES_TAKEAWAY_LABEL_PLACEHOLDER, self._takeaway_label_input, width=0), 1
+        )
+        takeaway_button = QPushButton(ar.POS_TAKEAWAY_BUTTON)
+        takeaway_button.setProperty("variant", "primary")
+        takeaway_button.clicked.connect(self._on_takeaway_clicked)
+        new_order_row.addWidget(takeaway_button, 0, Qt.AlignBottom)
+        panel_layout.addLayout(new_order_row)
+        layout.addWidget(panel)
 
         self._chooser_grid = QGridLayout()
+        self._chooser_grid.setSpacing(tokens.SPACE_4)
         layout.addLayout(self._chooser_grid)
-
-        takeaway_button = QPushButton(ar.POS_TAKEAWAY_BUTTON)
-        takeaway_button.clicked.connect(lambda: self.start_takeaway_pending(None))
-        layout.addWidget(takeaway_button)
-
         layout.addStretch(1)
         return page
+
+    def _on_takeaway_clicked(self) -> None:
+        label = self._takeaway_label_input.text().strip() or None
+        self._takeaway_label_input.clear()
+        self.start_takeaway_pending(label)
 
     def _refresh_chooser(self) -> None:
         while self._chooser_grid.count():
@@ -111,17 +161,24 @@ class PosScreen(QWidget):
                 item.widget().hide()
                 item.widget().deleteLater()
 
-        free_tables = [
-            table
-            for table in tables_repo.list_tables(self._conn, active_only=True)
-            if orders_repo.get_open_order_for_table(self._conn, table["id"]) is None
-        ]
-        for index, table in enumerate(free_tables):
-            row, col = divmod(index, 4)
-            button = QPushButton(table["name"])
-            button.setMinimumSize(120, 80)
-            button.clicked.connect(lambda _checked=False, tid=table["id"]: self._on_start_table(tid))
-            self._chooser_grid.addWidget(button, row, col)
+        cards = []
+        for table in tables_repo.list_tables(self._conn, active_only=True):
+            order = orders_repo.get_open_order_for_table(self._conn, table["id"])
+            items = orders_repo.list_order_items(self._conn, order["id"]) if order is not None else []
+            if order is not None and items:
+                opened = to_cairo(parse_utc_iso(order["opened_at_utc"]))
+                card = table_card.build_busy_card(
+                    table["name"],
+                    ar.TABLES_BUSY_LABEL,
+                    format_egp(order["total_piasters"]),
+                    table_card.items_summary([(item["name_snapshot"], item["qty"]) for item in items]),
+                    ar.TABLES_OPENED_AT_LABEL.format(time=opened.strftime("%H:%M")),
+                )
+            else:
+                card = table_card.build_free_card(table["name"], ar.TABLES_FREE_LABEL)
+            card.clicked.connect(lambda tid=table["id"]: self._on_start_table(tid))
+            cards.append(card)
+        table_card.fill_cards_grid(self._chooser_grid, cards)
 
     def open_table(self, table_id: int, came_from: Optional[str] = None) -> None:
         """Entry point for both the chooser grid above and the Tables
