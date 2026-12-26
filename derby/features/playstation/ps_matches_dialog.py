@@ -101,8 +101,8 @@ class PsMatchesDialog(QDialog):
         for mode, label in ((ps_match_service.ps_service.MODE_SINGLE, ar.PS_MATCH_MODE_SINGLE),
                             (ps_match_service.ps_service.MODE_MULTI, ar.PS_MATCH_MODE_MULTI)):
             button = QPushButton(label)
+            button.setProperty("variant", "chip")  # checked state is drawn by the chip QSS
             button.setCheckable(True)
-            button.setMinimumHeight(tokens.CONTROL_HEIGHT_DEFAULT)
             button.clicked.connect(lambda _c=False, m=mode: self._on_mode(m))
             price_row.addWidget(button)
             self._mode_buttons[mode] = button

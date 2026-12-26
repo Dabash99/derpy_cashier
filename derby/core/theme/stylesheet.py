@@ -511,7 +511,7 @@ def build_stylesheet() -> str:
         background-color: {surface_page};
     }}
 
-    QPushButton[variant="chip"][selected="true"] {{
+    QPushButton[variant="chip"][selected="true"], QPushButton[variant="chip"]:checked {{
         background-color: {primary_fill};
         color: {primary_text};
         border: 1px solid {primary_fill};
@@ -554,6 +554,9 @@ def build_stylesheet() -> str:
     QCheckBox[variant="chip"]::indicator {{
         width: 0px;
         height: 0px;
+        border: none;
+        background: transparent;
+        image: none;
     }}
 
     QCheckBox[variant="chip"]:checked {{

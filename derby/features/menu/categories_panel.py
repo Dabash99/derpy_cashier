@@ -7,7 +7,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide2.QtCore import Qt, Signal
+from PySide2.QtCore import QRectF, QSize, Qt, Signal
+from PySide2.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide2.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,6 +23,8 @@ from PySide2.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
@@ -90,6 +93,39 @@ class _CategoryDeleteChoiceDialog(QDialog):
         return self._target_combo.currentData()
 
 
+class _ChipDelegate(QStyledItemDelegate):
+    """Draws each category as a Figma Chip (same colors, radius, font and
+    height as the QPushButton chips): selected = amber fill with dark text,
+    otherwise white with a light border. A real QSS chip is not possible
+    for list items (Qt ignores border-radius on ::item)."""
+
+    def paint(self, painter, option, index) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        # 4px each side = the gap between chips (list spacing would also shrink the height)
+        rect = QRectF(option.rect).adjusted(tokens.SPACE_1 + 0.5, 0.5, -tokens.SPACE_1 - 0.5, -0.5)
+        selected = bool(option.state & QStyle.State_Selected)
+        fill = QColor(tokens.PRIMARY_FILL if selected else tokens.SURFACE)
+        border = QColor(tokens.PRIMARY_FILL if selected else tokens.BORDER_PRIMARY)
+        painter.setBrush(fill)
+        painter.setPen(border)
+        painter.drawRoundedRect(rect, tokens.RADIUS_CHIP, tokens.RADIUS_CHIP)
+        painter.setPen(QColor(tokens.TEXT_PRIMARY))
+        font = QFont(option.font)
+        font.setPixelSize(tokens.FONT_SIZE_BODY)
+        font.setWeight(QFont.DemiBold)
+        painter.setFont(font)
+        painter.drawText(option.rect, Qt.AlignCenter, index.data(Qt.DisplayRole) or "")
+        painter.restore()
+
+    def sizeHint(self, option, index) -> QSize:
+        font = QFont(option.font)
+        font.setPixelSize(tokens.FONT_SIZE_BODY)
+        font.setWeight(QFont.DemiBold)
+        text_width = QFontMetrics(font).horizontalAdvance(index.data(Qt.DisplayRole) or "")
+        return QSize(text_width + 2 * tokens.SPACE_4 + 2 * tokens.SPACE_1, tokens.CHIP_HEIGHT)
+
+
 class CategoriesPanel(QWidget):
     selection_changed = Signal(object)  # category_id or None
     categories_changed = Signal()
@@ -121,9 +157,10 @@ class CategoriesPanel(QWidget):
 
         self._list = QListWidget()
         self._list.setProperty("chips", "true")
+        self._list.setItemDelegate(_ChipDelegate(self._list))
         self._list.setFlow(QListWidget.LeftToRight)
         self._list.setWrapping(False)
-        self._list.setSpacing(tokens.SPACE_2)
+        self._list.setSpacing(0)
         self._list.setFixedHeight(tokens.CHIP_STRIP_HEIGHT)
         self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -132,6 +169,7 @@ class CategoriesPanel(QWidget):
         strip.addWidget(self._list, 1)
 
         self._manage_button = QPushButton(ar.MENU_CATEGORIES_MANAGE_BUTTON)
+        self._manage_button.setProperty("variant", "chip")
         self._manage_button.setCheckable(True)
         self._manage_button.toggled.connect(lambda checked: self._controls_frame.setVisible(checked))
         strip.addWidget(self._manage_button)

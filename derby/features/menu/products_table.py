@@ -10,6 +10,7 @@ from PySide2.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, 
 from PySide2.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QPushButton,
     QTableWidget,
     QVBoxLayout,
@@ -17,7 +18,7 @@ from PySide2.QtWidgets import (
 )
 
 from derby.core.i18n import ar
-from derby.core.theme import tokens
+from derby.core.theme import icons, tokens
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.money import format_egp
 from derby.features.menu import images
@@ -178,8 +179,18 @@ class ProductsTable(QWidget):
             self._table.setItem(row, _COLUMN_PRICE, centered_item(format_egp(product["price_piasters"])))
             status_text = ar.USERS_INACTIVE_LABEL if not product["is_active"] else ar.USERS_ACTIVE_LABEL
             self._table.setItem(row, _COLUMN_STATUS, centered_item(status_text))
-            review_text = ar.MENU_NEEDS_REVIEW_BADGE if product["needs_price_review"] else ""
-            self._table.setItem(row, _COLUMN_REVIEW, centered_item(review_text))
+            # Icon only (the full text is the tooltip) so the narrow column never elides it.
+            review_item = centered_item("")
+            review_item.setTextAlignment(int(Qt.AlignCenter))
+            self._table.setItem(row, _COLUMN_REVIEW, review_item)
+            if product["needs_price_review"]:
+                # A cell widget, because the table's icon size is the 44px thumbnail size.
+                warning = QLabel()
+                warning.setPixmap(icons.icon("warning", "dark", 24).pixmap(24, 24))
+                warning.setAlignment(Qt.AlignCenter)
+                warning.setToolTip(ar.MENU_NEEDS_REVIEW_TOOLTIP)
+                review_item.setToolTip(ar.MENU_NEEDS_REVIEW_TOOLTIP)
+                self._table.setCellWidget(row, _COLUMN_REVIEW, warning)
         self._apply_column_widths()
         QTimer.singleShot(0, self._load_visible_thumbnails)
 
