@@ -23,6 +23,7 @@ from typing import Callable
 from PySide2.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils import error_log
 from derby.core.utils.paths import default_export_dir
 from derby.features.reports.export_worker import ExportWorker
@@ -40,6 +41,8 @@ class ExportPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         self._csv_button = QPushButton(ar.EXPORT_CSV_BUTTON)
         self._csv_button.clicked.connect(lambda: self._on_export_clicked("csv"))
         layout.addWidget(self._csv_button)
@@ -59,6 +62,7 @@ class ExportPanel(QWidget):
         self._open_folder_button.setVisible(False)
         self._open_folder_button.clicked.connect(self._on_open_folder)
         layout.addWidget(self._open_folder_button)
+        layout.addStretch(1)
 
     def set_exporters(self, csv_fn=None, xlsx_fn=None, pdf_fn=None, before_export_fn=None) -> None:
         """Each fn takes one argument (the destination Path) and writes the

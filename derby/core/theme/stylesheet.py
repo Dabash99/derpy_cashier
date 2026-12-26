@@ -56,8 +56,8 @@ def build_stylesheet() -> str:
         color: {text_primary};
         border: 1px solid {border_primary};
         border-radius: {radius_md}px;
-        padding: {space_2}px {space_4}px;
-        min-height: {control_height_default}px;
+        padding: 0px {space_4}px;
+        min-height: {btn_content}px;
         font-size: {font_size_subtitle}px;
         font-weight: 600;
     }}
@@ -155,8 +155,8 @@ def build_stylesheet() -> str:
        the box is always exactly square and scales with that one token
        rather than a separate fixed width. */
     QPushButton[variant="iconSquare"] {{
-        min-width: {control_height_default}px;
-        max-width: {control_height_default}px;
+        min-width: {btn_content}px;
+        max-width: {btn_content}px;
         padding: 0px;
     }}
 
@@ -167,7 +167,8 @@ def build_stylesheet() -> str:
 
     QPushButton:focus {{
         border: 2px solid {border_focus};
-        padding: {space_2_less}px {space_4_less}px;
+        padding: 0px {space_4_less}px;
+        min-height: {btn_content_focus}px;
     }}
 
     /* ---- Inputs (Figma Input / Select) -------------------------------- */
@@ -177,7 +178,7 @@ def build_stylesheet() -> str:
         border: 1px solid {border_primary};
         border-radius: {radius_md}px;
         padding: 0px {space_3}px;
-        min-height: {control_height_input}px;
+        min-height: {btn_content_input}px;
         font-size: {font_size_body}px;
         selection-background-color: {surface_action_light};
         selection-color: {text_primary};
@@ -203,11 +204,13 @@ def build_stylesheet() -> str:
     QTextEdit:focus, QPlainTextEdit:focus {{
         border: 2px solid {border_focus};
         padding: 0px {space_3_less}px;
+        min-height: {btn_content_input_focus}px;
     }}
 
     QLineEdit[error="true"], QComboBox[error="true"], QSpinBox[error="true"] {{
         border: 2px solid {border_error};
         padding: 0px {space_3_less}px;
+        min-height: {btn_content_input_focus}px;
     }}
 
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled,
@@ -221,6 +224,28 @@ def build_stylesheet() -> str:
     QLabel[role="fieldLabel"] {{
         color: {text_secondary};
         font-weight: 500;
+    }}
+
+    /* Figma EmptyState: 48px round plate + Label-1 SemiBold message. */
+    QFrame[variant="emptyIcon"] {{
+        background-color: {surface_secondary};
+        border: none;
+        border-radius: {empty_plate_radius}px;
+        min-width: {empty_plate}px;
+        max-width: {empty_plate}px;
+        min-height: {empty_plate}px;
+        max-height: {empty_plate}px;
+    }}
+
+    QLabel[role="emptyMessage"] {{
+        color: {text_secondary};
+        font-weight: 600;
+    }}
+
+    /* Block heading inside a page/card (Figma Label-1 Bold, 16px). */
+    QLabel[role="blockTitle"] {{
+        font-size: {font_size_subtitle}px;
+        font-weight: 700;
     }}
 
     /* Secondary body text (footers, summaries). */
@@ -390,6 +415,30 @@ def build_stylesheet() -> str:
     }}
 
     QPushButton[variant="chip"][selected="true"] {{
+        background-color: {primary_fill};
+        color: {primary_text};
+        border: 1px solid {primary_fill};
+    }}
+
+    /* A checkable filter drawn as a Figma Chip (menu "show inactive"). */
+    QCheckBox[variant="chip"] {{
+        background-color: {surface};
+        color: {text_primary};
+        border: 1px solid {border_primary};
+        border-radius: {radius_chip}px;
+        padding: 0px {space_4}px;
+        min-height: 30px;
+        spacing: 0px;
+        font-size: {font_size_body}px;
+        font-weight: 600;
+    }}
+
+    QCheckBox[variant="chip"]::indicator {{
+        width: 0px;
+        height: 0px;
+    }}
+
+    QCheckBox[variant="chip"]:checked {{
         background-color: {primary_fill};
         color: {primary_text};
         border: 1px solid {primary_fill};
@@ -942,7 +991,6 @@ def build_stylesheet() -> str:
         text_success=tokens.TEXT_SUCCESS,
         text_error=tokens.TEXT_ERROR,
         text_on_danger=tokens.TEXT_ON_DANGER,
-        space_2_less=tokens.SPACE_2 - 1,
         space_3_less=tokens.SPACE_3 - 1,
         space_4_less=tokens.SPACE_4 - 1,
         font_size_subtitle=tokens.FONT_SIZE_SUBTITLE,
@@ -958,6 +1006,13 @@ def build_stylesheet() -> str:
         amber_300=tokens.AMBER_300,
         amber_500=tokens.AMBER_500,
         header_min_height=40,
+        # QSS min-height is the content box: subtract the 1px border (2px when focused).
+        btn_content=tokens.CONTROL_HEIGHT_DEFAULT - 2,
+        btn_content_focus=tokens.CONTROL_HEIGHT_DEFAULT - 4,
+        btn_content_input=tokens.CONTROL_HEIGHT_INPUT - 2,
+        btn_content_input_focus=tokens.CONTROL_HEIGHT_INPUT - 4,
+        empty_plate=tokens.EMPTY_PLATE,
+        empty_plate_radius=tokens.EMPTY_PLATE // 2,
         combo_arrow=resource_path("assets", "brand", "icons", "arrow-down-01-dark-24-1x.png").as_posix(),
         cream=tokens.CREAM,
         border_subtle=tokens.BORDER_SUBTLE,
@@ -990,6 +1045,5 @@ def build_stylesheet() -> str:
         space_3=tokens.SPACE_3,
         space_4=tokens.SPACE_4,
         control_height_default=tokens.CONTROL_HEIGHT_DEFAULT,
-        control_height_input=tokens.CONTROL_HEIGHT_INPUT,
         control_height_row=tokens.CONTROL_HEIGHT_ROW,
     )

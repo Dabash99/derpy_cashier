@@ -53,12 +53,16 @@ from derby.core.db.connection import connect  # noqa: E402
 from derby.core.db.migrations import run_pending_migrations  # noqa: E402
 from derby.core.theme.fonts import load_bundled_fonts  # noqa: E402
 from derby.core.theme.stylesheet import build_stylesheet  # noqa: E402
+from derby.features.audit.audit_log_screen import AuditLogScreen  # noqa: E402
 from derby.features.auth.login_screen import LoginScreen  # noqa: E402
 from derby.features.auth.setup_screen import SetupScreen  # noqa: E402
 from derby.features.closing.closures_list_dialog import ClosuresListDialog  # noqa: E402
+from derby.features.customers.customers_screen import CustomersScreen  # noqa: E402
 from derby.features.dashboard.daily_stats_screen import DailyStatsScreen  # noqa: E402
 from derby.features.expenses.expenses_screen import ExpensesScreen  # noqa: E402
 from derby.features.expenses.expenses_service import today_business_date  # noqa: E402
+from derby.features.inventory.drawer_screen import DrawerScreen  # noqa: E402
+from derby.features.inventory.inventory_screen import InventoryScreen  # noqa: E402
 from derby.features.menu.menu_screen import MenuScreen  # noqa: E402
 from derby.features.playstation import ps_service  # noqa: E402
 from derby.features.playstation.playstation_screen import PlaystationScreen  # noqa: E402
@@ -73,6 +77,7 @@ from derby.features.settings.go_live_cleanup_dialog import GoLiveCleanupDialog  
 from derby.features.settings.settings_screen import SettingsScreen  # noqa: E402
 from derby.features.shell.idle_filter import IdleTimer  # noqa: E402
 from derby.features.shell.main_window import MainWindow  # noqa: E402
+from derby.features.shifts.shifts_employees_screen import ShiftsEmployeesScreen  # noqa: E402
 from derby.features.supplies.supplies_screen import SuppliesScreen  # noqa: E402
 from derby.features.tables.move_order_dialog import MoveOrderDialog  # noqa: E402
 from derby.features.tables.tables_screen import TablesScreen  # noqa: E402
@@ -138,6 +143,12 @@ def _seed(conn) -> dict:
         )
         if day_index < 3:
             day_closures_repo.mark_sent(conn, closure_id, owner_id)
+
+    from derby.features.inventory import drawer_service
+
+    drawer_service.open_drawer(conn, 50000, owner_id)
+    drawer_service.record_deposit(conn, 20000, "إيداع تجريبي", owner_id)
+    drawer_service.record_withdrawal(conn, 5000, "سحب تجريبي", owner_id)
 
     return {
         "owner_id": owner_id,
@@ -270,11 +281,17 @@ def main() -> int:
     _try("tables_screen", lambda: TablesScreen(conn, owner))
     _try("playstation_screen", lambda: PlaystationScreen(conn, owner))
     _try("playstation_prepaid_expired", lambda: _ps_prepaid_pages(conn, owner))
-    _try("menu_screen", lambda: MenuScreen(conn, owner["id"]))
+    _try("menu_screen", lambda: MenuScreen(conn, owner))
     _try("expenses_screen", lambda: ExpensesScreen(conn, owner))
     _try("reports_screen", lambda: ReportsScreen(conn, owner))
     _try("sales_log_screen", lambda: SalesLogScreen(conn, owner))
     _try("settings_screen", lambda: SettingsScreen(conn, owner, db_path))
+    _try("drawer_screen_owner", lambda: DrawerScreen(conn, owner))
+    _try("drawer_screen_cashier", lambda: DrawerScreen(conn, cashier))
+    _try("customers_screen", lambda: CustomersScreen(conn, owner))
+    _try("shifts_employees_screen", lambda: ShiftsEmployeesScreen(conn, owner))
+    _try("inventory_screen", lambda: InventoryScreen(conn, owner))
+    _try("audit_log_screen", lambda: AuditLogScreen(conn, owner))
     _try("supplies_screen", lambda: SuppliesScreen(conn, owner))
     _try("daily_stats_screen_owner", lambda: DailyStatsScreen(conn, owner))
     _try("daily_stats_screen_cashier", lambda: DailyStatsScreen(conn, cashier))

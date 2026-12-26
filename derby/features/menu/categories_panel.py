@@ -30,6 +30,8 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import categories_repo, products_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
+from derby.core.theme.styled import enable_styled_background
 from derby.features.menu import menu_service
 
 _CATEGORY_ID_ROLE = 1000
@@ -103,10 +105,15 @@ class CategoriesPanel(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
+        # Figma: a white 12px-radius card, 16px padding, bold heading.
+        self.setProperty("variant", "card")
+        enable_styled_background(self)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4)
+        layout.setSpacing(tokens.SPACE_2)
 
         title = QLabel(ar.MENU_CATEGORIES_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         layout.addWidget(title)
 
         self._list = QListWidget()

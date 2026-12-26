@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 
 from PySide2.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -16,10 +17,18 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import customer_ledger_repo, customers_repo, settings_repo
 from derby.core.i18n import ar
 from derby.core.integrations import whatsapp
-from derby.core.theme.table_style import centered_item, configure_table, mark_as_danger, right_item
+from derby.core.theme import tokens
+from derby.core.theme.table_style import (
+    centered_item,
+    configure_table,
+    mark_as_danger,
+    mark_as_stale,
+    right_item,
+)
 from derby.core.utils.money import format_egp, parse_egp_input
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo, utc_now
@@ -40,17 +49,20 @@ class CustomersScreen(RefreshOnChangeMixin, QWidget):
         self._init_refresh_on_change()
 
     def _build_ui(self) -> None:
+        # Figma 13 Customers: 24px padding / 16px gaps; labelled search,
+        # table, then one white card with the add-customer fields and the
+        # action buttons (secondary = black, add = primary).
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.CUSTOMERS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
-        search_row = QHBoxLayout()
         self._search_input = QLineEdit()
         self._search_input.setPlaceholderText(ar.CUSTOMERS_SEARCH_PLACEHOLDER)
         self._search_input.textChanged.connect(self.reload)
-        search_row.addWidget(self._search_input)
-        layout.addLayout(search_row)
+        layout.addWidget(LabeledField(ar.CUSTOMERS_SEARCH_LABEL, self._search_input, width=0))
 
         self._table = QTableWidget(0, 5)
         self._table.setHorizontalHeaderLabels(
@@ -62,50 +74,65 @@ class CustomersScreen(RefreshOnChangeMixin, QWidget):
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setSelectionBehavior(QTableWidget.SelectRows)
         self._table.currentCellChanged.connect(self._on_selection_changed)
-        configure_table(self._table, stretch_columns=(0,), fixed_widths={1: 110, 2: 110, 3: 120, 4: 70})
-        layout.addWidget(self._table)
+        configure_table(self._table, stretch_columns=(0,), fixed_widths={1: 150, 2: 190, 3: 150, 4: 90})
+        layout.addWidget(self._table, 1)
+
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4)
+        card_layout.setSpacing(tokens.SPACE_3)
 
         add_row = QHBoxLayout()
+        add_row.setSpacing(tokens.SPACE_3)
         self._name_input = QLineEdit()
-        self._name_input.setPlaceholderText(ar.CUSTOMERS_NAME_LABEL)
-        add_row.addWidget(self._name_input)
+        self._name_input.setPlaceholderText(ar.CUSTOMERS_NAME_PLACEHOLDER)
+        add_row.addWidget(LabeledField(ar.CUSTOMERS_NAME_LABEL, self._name_input, width=0), 2)
         self._phone_input = QLineEdit()
-        self._phone_input.setPlaceholderText(ar.CUSTOMERS_PHONE_LABEL)
-        add_row.addWidget(self._phone_input)
+        self._phone_input.setPlaceholderText("01xxxxxxxxx")
+        add_row.addWidget(LabeledField(ar.CUSTOMERS_PHONE_LABEL, self._phone_input, width=0), 2)
         self._limit_input = QSpinBox()
         self._limit_input.setRange(0, 1_000_000)
         self._limit_input.setSuffix(" ج.م")
-        add_row.addWidget(self._limit_input)
-        add_button = QPushButton(ar.CUSTOMERS_ADD_BUTTON)
-        add_button.clicked.connect(self._on_add)
-        add_row.addWidget(add_button)
-        layout.addLayout(add_row)
+        add_row.addWidget(LabeledField(ar.CUSTOMERS_LIMIT_LABEL, self._limit_input, width=0), 1)
+        card_layout.addLayout(add_row)
 
         actions_row = QHBoxLayout()
-        self._statement_button = QPushButton(ar.CUSTOMERS_STATEMENT_BUTTON)
-        self._statement_button.clicked.connect(self._on_statement)
-        actions_row.addWidget(self._statement_button)
-
-        self._payment_amount_input = QLineEdit()
-        self._payment_amount_input.setPlaceholderText(ar.CUSTOMERS_PAYMENT_AMOUNT_LABEL)
-        actions_row.addWidget(self._payment_amount_input)
+        actions_row.setSpacing(tokens.SPACE_2)
+        add_button = QPushButton(ar.CUSTOMERS_ADD_BUTTON)
+        add_button.setProperty("variant", "primary")
+        add_button.clicked.connect(self._on_add)
+        actions_row.addWidget(add_button)
         self._record_cash_button = QPushButton(ar.CUSTOMERS_RECORD_PAYMENT_BUTTON + " (" + ar.PAYMENT_METHOD_CASH + ")")
         self._record_cash_button.clicked.connect(lambda: self._on_record_payment("cash"))
-        actions_row.addWidget(self._record_cash_button)
         self._record_instapay_button = QPushButton(ar.CUSTOMERS_RECORD_PAYMENT_BUTTON + " (" + ar.PAYMENT_METHOD_INSTAPAY + ")")
         self._record_instapay_button.clicked.connect(lambda: self._on_record_payment("instapay"))
-        actions_row.addWidget(self._record_instapay_button)
-
+        self._payment_amount_input = QLineEdit()
+        self._payment_amount_input.setPlaceholderText(ar.CUSTOMERS_PAYMENT_AMOUNT_LABEL)
+        self._payment_amount_input.setFixedWidth(tokens.FIELD_WIDTH // 2)
         self._reminder_button = QPushButton(ar.CUSTOMERS_WHATSAPP_REMINDER_BUTTON)
         self._reminder_button.clicked.connect(self._on_reminder)
-        actions_row.addWidget(self._reminder_button)
-
+        self._statement_button = QPushButton(ar.CUSTOMERS_STATEMENT_BUTTON)
+        self._statement_button.clicked.connect(self._on_statement)
         self._deactivate_button = QPushButton(ar.CUSTOMERS_DEACTIVATE_BUTTON)
         self._deactivate_button.clicked.connect(self._on_toggle_active)
+        for button in (
+            self._record_cash_button, self._record_instapay_button, self._reminder_button,
+            self._statement_button, self._deactivate_button,
+        ):
+            button.setProperty("variant", "secondary")
+        actions_row.addWidget(self._record_cash_button)
+        actions_row.addWidget(self._record_instapay_button)
+        actions_row.addWidget(self._payment_amount_input)
+        actions_row.addWidget(self._reminder_button)
+        actions_row.addWidget(self._statement_button)
         actions_row.addWidget(self._deactivate_button)
-        layout.addLayout(actions_row)
+        actions_row.addStretch(1)
+        card_layout.addLayout(actions_row)
+        layout.addWidget(card)
 
         self._message_label = QLabel("")
+        self._message_label.setProperty("role", "bodySecondary")
         self._message_label.setWordWrap(True)
         layout.addWidget(self._message_label)
 
@@ -138,7 +165,7 @@ class CustomersScreen(RefreshOnChangeMixin, QWidget):
             for column, (value, make_item) in enumerate(zip(values, makers)):
                 item = make_item(value)
                 if overdue:
-                    item = mark_as_danger(item)
+                    item = mark_as_stale(mark_as_danger(item))
                 self._table.setItem(row_index, column, item)
 
     def _on_selection_changed(self, row: int, *_args) -> None:

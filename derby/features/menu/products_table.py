@@ -16,6 +16,7 @@ from PySide2.QtWidgets import (
 )
 
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.money import format_egp
 from derby.features.menu import images
@@ -45,6 +46,8 @@ class ProductsTable(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
         self._table = QTableWidget(0, 6)
         self._table.setHorizontalHeaderLabels(
@@ -63,7 +66,7 @@ class ProductsTable(QWidget):
         configure_table(
             self._table,
             stretch_columns=(_COLUMN_NAME_AR, _COLUMN_NAME_EN),
-            fixed_widths={_COLUMN_IMAGE: 64, _COLUMN_PRICE: 100, _COLUMN_STATUS: 90, _COLUMN_REVIEW: 120},
+            fixed_widths={_COLUMN_IMAGE: 96, _COLUMN_PRICE: 120, _COLUMN_STATUS: 100, _COLUMN_REVIEW: 130},
         )
         self._table.verticalScrollBar().valueChanged.connect(lambda _value: self._load_visible_thumbnails())
         self._table.cellDoubleClicked.connect(self._on_double_clicked)
@@ -71,6 +74,7 @@ class ProductsTable(QWidget):
         layout.addWidget(self._table)
 
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(tokens.SPACE_3)
         edit_button = QPushButton(ar.MENU_PRODUCT_EDIT_BUTTON)
         edit_button.clicked.connect(self._on_edit_clicked)
         actions_row.addWidget(edit_button)

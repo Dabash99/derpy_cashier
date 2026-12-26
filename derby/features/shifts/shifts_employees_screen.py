@@ -9,6 +9,7 @@ import sqlite3
 from PySide2.QtWidgets import QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.tab_bar import configure_tab_widget
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
 from derby.features.auth import permissions
@@ -25,8 +26,10 @@ class ShiftsEmployeesScreen(RefreshOnChangeMixin, QWidget):
         self._conn = conn
         self._user = user
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, 0)
+        layout.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.SIDEBAR_SHIFTS_EMPLOYEES)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         tabs = QTabWidget()

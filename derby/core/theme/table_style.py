@@ -39,7 +39,9 @@ def configure_table(table: QTableWidget, stretch_columns: Iterable[int], fixed_w
     header = table.horizontalHeader()
     header.setMinimumSectionSize(44)
     header.setMinimumHeight(40)
-    header.setDefaultAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    # AlignAbsolute: plain AlignRight is mirrored by Qt under RTL (lands on the
+    # visual LEFT); the reading-start edge of an Arabic table is the right.
+    header.setDefaultAlignment(Qt.AlignRight | Qt.AlignAbsolute | Qt.AlignVCenter)
     for column in range(table.columnCount()):
         if column in stretch_columns:
             header.setSectionResizeMode(column, QHeaderView.Stretch)
@@ -81,15 +83,17 @@ def right_item(text: str) -> QTableWidgetItem:
     so it hugs the reading-start edge under RTL instead of Qt's plain-left
     default, which otherwise pins it to the wrong (left) edge of the cell."""
     item = QTableWidgetItem(text)
-    item.setTextAlignment(int(Qt.AlignRight | Qt.AlignVCenter))
+    item.setTextAlignment(int(Qt.AlignRight | Qt.AlignAbsolute | Qt.AlignVCenter))
     return item
 
 
 def centered_item(text: str) -> QTableWidgetItem:
-    """A cell for short, direction-neutral content (status, price, a
-    badge) -- centered rather than hugging either edge."""
+    """A cell for short, direction-neutral content (status, price, time).
+    Figma's TableRow lines every cell up on the reading-start edge, under
+    the same-aligned header, so this no longer centres (name kept for the
+    many call sites)."""
     item = QTableWidgetItem(text)
-    item.setTextAlignment(int(Qt.AlignCenter))
+    item.setTextAlignment(int(Qt.AlignRight | Qt.AlignAbsolute | Qt.AlignVCenter))
     return item
 
 
@@ -101,6 +105,13 @@ def mark_as_danger(item: QTableWidgetItem) -> QTableWidgetItem:
     foreground brush directly instead. Returns the same item, so this
     can wrap a right_item(...)/centered_item(...) call inline."""
     item.setForeground(QBrush(QColor(tokens.DANGER)))
+    return item
+
+
+def mark_as_stale(item: QTableWidgetItem) -> QTableWidgetItem:
+    """Figma TableRow "Stale": action-light fill for rows that need
+    attention (credit sales, overdue customers)."""
+    item.setBackground(QBrush(QColor(tokens.SURFACE_ACTION_LIGHT)))
     return item
 
 

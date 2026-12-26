@@ -12,6 +12,7 @@ from PySide2.QtCore import Qt
 from PySide2.QtWidgets import (
     QComboBox,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -23,6 +24,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import drawer_repo, purchases_repo, stock_items_repo, users_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.table_style import (
     bulk_fill,
     centered_item,
@@ -74,27 +76,45 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         self._init_refresh_on_change()
 
     def _build_ui(self) -> None:
+        # Figma 11 Drawer: 24px padding / 16px gaps; a white card with the
+        # expected cash + the four drawer actions, the ledger, the goods
+        # review card (owner only) and the export buttons at the bottom.
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, 0)
+        outer.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.DRAWER_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         outer.addWidget(title)
 
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
         content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, tokens.SPACE_6)
+        content_layout.setSpacing(tokens.SPACE_4)
         scroll_area.setWidget(content)
         outer.addWidget(scroll_area, 1)
 
         self._no_opening_label = QLabel(ar.DRAWER_NO_OPENING_MESSAGE)
+        self._no_opening_label.setProperty("role", "bodySecondary")
         content_layout.addWidget(self._no_opening_label)
-        self._expected_cash_label = QLabel("")
-        self._expected_cash_label.setProperty("role", "title")
-        content_layout.addWidget(self._expected_cash_label)
 
-        buttons_row = QHBoxLayout()
+        actions_card = QFrame()
+        actions_card.setProperty("variant", "panel")
+        buttons_row = QHBoxLayout(actions_card)
+        inset = tokens.SPACE_4
+        buttons_row.setContentsMargins(inset, inset, inset, inset)
+        buttons_row.setSpacing(tokens.SPACE_3)
+        self._expected_cash_label = QLabel("")
+        self._expected_cash_label.setProperty("role", "sectionTitle")
+        buttons_row.addWidget(self._expected_cash_label)
+        buttons_row.addStretch(1)
+        # RTL: first added = rightmost, so the primary "open drawer" sits
+        # next to the expected-cash figure like in Figma.
         self._open_button = QPushButton(ar.DRAWER_OPEN_BUTTON)
+        self._open_button.setProperty("variant", "primary")
         self._open_button.clicked.connect(self._on_open_drawer)
         buttons_row.addWidget(self._open_button)
         self._deposit_button = QPushButton(ar.DRAWER_DEPOSIT_BUTTON)
@@ -106,10 +126,11 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         self._count_button = QPushButton(ar.DRAWER_COUNT_BUTTON)
         self._count_button.clicked.connect(self._on_count)
         buttons_row.addWidget(self._count_button)
-        buttons_row.addStretch(1)
-        content_layout.addLayout(buttons_row)
+        content_layout.addWidget(actions_card)
 
-        content_layout.addWidget(QLabel(ar.DRAWER_LEDGER_TITLE))
+        ledger_title = QLabel(ar.DRAWER_LEDGER_TITLE)
+        ledger_title.setProperty("role", "blockTitle")
+        content_layout.addWidget(ledger_title)
         self._ledger_table = QTableWidget(0, 5)
         self._ledger_table.setHorizontalHeaderLabels(
             [
@@ -124,23 +145,19 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         content_layout.addWidget(self._more_button)
 
         count_history_header = QHBoxLayout()
-        count_history_header.addWidget(QLabel(ar.DRAWER_COUNT_HISTORY_TITLE))
+        count_history_header.setSpacing(tokens.SPACE_3)
+        count_history_title = QLabel(ar.DRAWER_COUNT_HISTORY_TITLE)
+        count_history_title.setProperty("role", "blockTitle")
+        count_history_header.addWidget(count_history_title)
         self._count_user_filter = QComboBox()
         self._count_user_filter.addItem(ar.DRAWER_COUNT_FILTER_ALL_USERS, None)
         for user_row in users_repo.list_users(self._conn):
             self._count_user_filter.addItem(user_row["name"], user_row["id"])
         self._count_user_filter.currentIndexChanged.connect(self._reload_count_history)
+        self._count_user_filter.setFixedWidth(tokens.FIELD_WIDTH)
         count_history_header.addWidget(self._count_user_filter)
         count_history_header.addStretch(1)
         content_layout.addLayout(count_history_header)
-
-        self._export_panel = ExportPanel(lambda: "الخزنة_{0}".format(utc_now().strftime("%Y%m%d")))
-        self._export_panel.set_exporters(
-            csv_fn=lambda path: export_drawer_csv(self._export_entries, self._export_counts, path),
-            xlsx_fn=lambda path: export_drawer_xlsx(self._export_entries, self._export_counts, path),
-            before_export_fn=self._prepare_drawer_export,
-        )
-        content_layout.addWidget(self._export_panel)
 
         self._count_history_table = QTableWidget(0, 4)
         self._count_history_table.setHorizontalHeaderLabels(
@@ -152,26 +169,39 @@ class DrawerScreen(RefreshOnChangeMixin, QWidget):
         configure_table(self._count_history_table, stretch_columns=(1,))
         content_layout.addWidget(self._count_history_table)
 
+        self._goods_review_card = QFrame()
+        self._goods_review_card.setProperty("variant", "panel")
+        goods_layout = QVBoxLayout(self._goods_review_card)
+        goods_layout.setContentsMargins(inset, inset, inset, inset)
+        goods_layout.setSpacing(tokens.SPACE_1)
         self._goods_review_title = QLabel(ar.GOODS_REVIEW_TITLE)
-        self._goods_review_title.setProperty("role", "title")
-        content_layout.addWidget(self._goods_review_title)
+        self._goods_review_title.setProperty("role", "blockTitle")
+        goods_layout.addWidget(self._goods_review_title)
         self._stock_value_label = QLabel("")
-        content_layout.addWidget(self._stock_value_label)
         self._low_stock_label = QLabel("")
-        content_layout.addWidget(self._low_stock_label)
         self._negative_stock_label = QLabel("")
-        content_layout.addWidget(self._negative_stock_label)
         self._unpaid_suppliers_label = QLabel("")
-        content_layout.addWidget(self._unpaid_suppliers_label)
         self._goods_summary_label = QLabel("")
-        self._goods_summary_label.setProperty("role", "subtitle")
-        content_layout.addWidget(self._goods_summary_label)
-
-        for widget in (
-            self._goods_review_title, self._stock_value_label, self._low_stock_label,
-            self._negative_stock_label, self._unpaid_suppliers_label, self._goods_summary_label,
-        ):
+        goods_widgets = (
+            self._stock_value_label, self._low_stock_label, self._negative_stock_label,
+            self._unpaid_suppliers_label, self._goods_summary_label,
+        )
+        for label in goods_widgets:
+            label.setProperty("role", "bodySecondary")
+            goods_layout.addWidget(label)
+        # Hide every piece too (not just the card): tests and the owner-only
+        # contract look at the individual labels.
+        for widget in (self._goods_review_card, self._goods_review_title, *goods_widgets):
             widget.setVisible(self._is_owner)
+        content_layout.addWidget(self._goods_review_card)
+
+        self._export_panel = ExportPanel(lambda: "الخزنة_{0}".format(utc_now().strftime("%Y%m%d")))
+        self._export_panel.set_exporters(
+            csv_fn=lambda path: export_drawer_csv(self._export_entries, self._export_counts, path),
+            xlsx_fn=lambda path: export_drawer_xlsx(self._export_entries, self._export_counts, path),
+            before_export_fn=self._prepare_drawer_export,
+        )
+        content_layout.addWidget(self._export_panel)
 
         content_layout.addStretch(1)
 

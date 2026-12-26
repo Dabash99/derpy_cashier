@@ -8,7 +8,6 @@ from __future__ import annotations
 import sqlite3
 from datetime import time as time_of_day
 
-from PySide2.QtGui import QBrush, QColor
 from PySide2.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -26,7 +25,7 @@ from derby.core.components.field import LabeledField
 from derby.core.db import orders_repo, ps_devices_repo, settings_repo, tables_repo, users_repo
 from derby.core.i18n import ar
 from derby.core.theme import tokens
-from derby.core.theme.table_style import centered_item, configure_table, right_item
+from derby.core.theme.table_style import centered_item, configure_table, mark_as_stale, right_item
 from derby.core.utils.business_date import business_date as compute_business_date
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
@@ -190,9 +189,7 @@ class SalesLogScreen(RefreshOnChangeMixin, QWidget):
         credit = _method_key(order) == "credit"
         for column, (value, make_item) in enumerate(zip(values, makers)):
             item = make_item(value)
-            if credit:
-                item.setBackground(QBrush(QColor(tokens.SURFACE_ACTION_LIGHT)))
-            self._table.setItem(row, column, item)
+            self._table.setItem(row, column, mark_as_stale(item) if credit else item)
 
     def _update_totals(self, selected_date: str) -> None:
         all_paid = orders_repo.list_orders(self._conn, business_date=selected_date, status="paid")

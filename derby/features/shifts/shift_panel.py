@@ -12,7 +12,7 @@ from typing import Optional
 from PySide2.QtCore import Qt
 from PySide2.QtWidgets import (
     QComboBox,
-    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -22,8 +22,10 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import users_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import parse_egp_input
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo
 from derby.features.shifts import shift_service
@@ -52,47 +54,50 @@ class ShiftPanel(QWidget):
         # like every other content-heavy screen in this app.
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
         layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
         scroll_area.setWidget(content)
         outer.addWidget(scroll_area)
 
+        # Figma 14 Shifts: two white 20px-padded cards (open / close).
+        open_card, open_layout = self._make_card()
         self._status_label = QLabel("")
-        self._status_label.setProperty("role", "subtitle")
-        layout.addWidget(self._status_label)
-
-        open_form_host = QWidget()
-        form = QFormLayout(open_form_host)
+        self._status_label.setProperty("role", "blockTitle")
+        open_layout.addWidget(self._status_label)
         self._opening_cash_input = QLineEdit()
-        form.addRow(ar.SHIFT_OPENING_CASH_LABEL, self._opening_cash_input)
-        layout.addWidget(open_form_host)
-
-        open_row = QHBoxLayout()
+        open_layout.addWidget(LabeledField(ar.SHIFT_OPENING_CASH_LABEL, self._opening_cash_input, width=0))
         self._open_button = QPushButton(ar.SHIFT_OPEN_BUTTON)
         self._open_button.setProperty("variant", "primary")
         self._open_button.clicked.connect(self._on_open)
-        open_row.addWidget(self._open_button)
-        layout.addLayout(open_row)
+        open_layout.addWidget(self._open_button)
+        layout.addWidget(open_card)
 
-        close_form_host = QWidget()
-        close_form = QFormLayout(close_form_host)
+        close_card, close_layout = self._make_card()
+        close_title = QLabel(ar.SHIFT_CLOSE_CARD_TITLE)
+        close_title.setProperty("role", "blockTitle")
+        close_layout.addWidget(close_title)
         self._counted_input = QLineEdit()
-        close_form.addRow(ar.SHIFT_COUNTED_LABEL, self._counted_input)
+        close_layout.addWidget(LabeledField(ar.SHIFT_COUNTED_LABEL, self._counted_input, width=0))
         self._notes_input = QLineEdit()
-        close_form.addRow(ar.SHIFT_NOTES_LABEL, self._notes_input)
+        close_layout.addWidget(LabeledField(ar.SHIFT_NOTES_LABEL, self._notes_input, width=0))
         self._handover_to_input = QComboBox()
-        close_form.addRow(ar.SHIFT_HANDOVER_TO_LABEL, self._handover_to_input)
-        layout.addWidget(close_form_host)
-
+        close_layout.addWidget(LabeledField(ar.SHIFT_HANDOVER_TO_LABEL, self._handover_to_input, width=0))
         close_row = QHBoxLayout()
+        close_row.setSpacing(tokens.SPACE_3)
         self._close_button = QPushButton(ar.SHIFT_CLOSE_BUTTON)
+        self._close_button.setProperty("danger", "true")
         self._close_button.clicked.connect(self._on_close)
-        close_row.addWidget(self._close_button)
+        close_row.addWidget(self._close_button, 1)
         self._handover_button = QPushButton(ar.SHIFT_HANDOVER_BUTTON)
+        self._handover_button.setProperty("variant", "secondary")
         self._handover_button.clicked.connect(self._on_handover)
-        close_row.addWidget(self._handover_button)
-        layout.addLayout(close_row)
+        close_row.addWidget(self._handover_button, 1)
+        close_layout.addLayout(close_row)
+        layout.addWidget(close_card)
 
         self._message_label = QLabel("")
         self._message_label.setWordWrap(True)
@@ -100,12 +105,22 @@ class ShiftPanel(QWidget):
         layout.addWidget(self._message_label)
 
         report_title = QLabel(ar.SHIFT_REPORT_TITLE)
-        report_title.setProperty("role", "subtitle")
+        report_title.setProperty("role", "blockTitle")
         layout.addWidget(report_title)
         self._report_label = QLabel("")
+        self._report_label.setProperty("role", "bodySecondary")
         self._report_label.setWordWrap(True)
         layout.addWidget(self._report_label)
         layout.addStretch(1)
+
+    @staticmethod
+    def _make_card():
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
+        card_layout.setSpacing(tokens.SPACE_3)
+        return card, card_layout
 
     def reload(self) -> None:
         shift = shift_service.get_open_shift(self._conn)
