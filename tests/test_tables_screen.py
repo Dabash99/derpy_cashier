@@ -9,6 +9,7 @@ from derby.core.db import categories_repo, orders_repo, products_repo, tables_re
 from derby.core.i18n import ar
 from derby.features.pos import orders_service
 from derby.features.tables.move_order_dialog import MoveOrderDialog
+from derby.features.tables.table_card import TakeawayCard
 from derby.features.tables.tables_screen import TablesScreen
 
 
@@ -107,4 +108,7 @@ def test_takeaway_badge_text_includes_total(qapp, db_conn):
 
     screen = TablesScreen(db_conn, owner)
     screen.reload()
-    assert screen._takeaway_grid.count() == 1
+    # Short last rows are padded with empty placeholder cells (equal columns).
+    grid = screen._takeaway_grid
+    cards = [grid.itemAt(i).widget() for i in range(grid.count())]
+    assert len([w for w in cards if isinstance(w, TakeawayCard)]) == 1

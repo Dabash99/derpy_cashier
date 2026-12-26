@@ -20,6 +20,7 @@ blow well past that and make nothing stand out.
 from __future__ import annotations
 
 from derby.core.theme import tokens
+from derby.core.utils.resource_path import resource_path
 
 FONT_FAMILY = "Cairo"
 
@@ -182,6 +183,22 @@ def build_stylesheet() -> str:
         selection-color: {text_primary};
     }}
 
+    /* Figma Select: arrow-down-01 icon (24px) at the reading-end side. Qt
+       mirrors subcontrol-position under RTL, so "right" lands on the left. */
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: center right;
+        width: {icon_size}px;
+        border: none;
+        margin-right: {space_2}px;
+    }}
+
+    QComboBox::down-arrow {{
+        image: url({combo_arrow});
+        width: {icon_size}px;
+        height: {icon_size}px;
+    }}
+
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
     QTextEdit:focus, QPlainTextEdit:focus {{
         border: 2px solid {border_focus};
@@ -204,6 +221,11 @@ def build_stylesheet() -> str:
     QLabel[role="fieldLabel"] {{
         color: {text_secondary};
         font-weight: 500;
+    }}
+
+    /* Secondary body text (footers, summaries). */
+    QLabel[role="bodySecondary"] {{
+        color: {text_secondary};
     }}
 
     /* Inline validation message under an input: Caption-1 Medium. */
@@ -795,27 +817,43 @@ def build_stylesheet() -> str:
 
     /* ---- Tables -------------------------------------------------- */
 
+    /* Figma TableHeader (inverse, 40px, semibold 15) + TableRow (44px,
+       subtle bottom border). The frame is a 12px-radius white card. */
+
     QTableWidget, QTableView, QWidget[variant="table"] {{
         background-color: {surface};
-        alternate-background-color: {background};
-        gridline-color: {surface_border};
-        border: 1px solid {surface_border};
-        border-radius: {radius_md}px;
+        border: 1px solid {border_primary};
+        border-radius: {radius_xl}px;
+        gridline-color: {border_subtle};
+        outline: 0;
+    }}
+
+    QHeaderView {{
+        background-color: {sidebar_background};
+        border: none;
+        border-top-left-radius: {radius_lg}px;
+        border-top-right-radius: {radius_lg}px;
     }}
 
     QHeaderView::section {{
-        background-color: {background};
-        color: {text_secondary};
+        background-color: {sidebar_background};
+        color: {cream};
         border: none;
-        border-bottom: 1px solid {surface_border};
-        padding: {space_3}px {space_3}px;
+        padding: 0px {space_4}px;
         min-height: {header_min_height}px;
+        font-size: {font_size_body}px;
         font-weight: 600;
     }}
 
     QTableWidget::item, QTableView::item {{
         min-height: {control_height_row}px;
-        padding: {space_1}px {space_2}px;
+        padding: 0px {space_4}px;
+        border-bottom: 1px solid {border_subtle};
+    }}
+
+    QTableWidget::item:selected, QTableView::item:selected {{
+        background-color: {surface_secondary};
+        color: {text_primary};
     }}
 
     QListWidget {{
@@ -920,6 +958,9 @@ def build_stylesheet() -> str:
         amber_300=tokens.AMBER_300,
         amber_500=tokens.AMBER_500,
         header_min_height=40,
+        combo_arrow=resource_path("assets", "brand", "icons", "arrow-down-01-dark-24-1x.png").as_posix(),
+        cream=tokens.CREAM,
+        border_subtle=tokens.BORDER_SUBTLE,
         primary_fill=tokens.PRIMARY_FILL,
         primary_fill_hover=tokens.PRIMARY_FILL_HOVER,
         primary_fill_pressed=tokens.PRIMARY_FILL_PRESSED,
@@ -945,6 +986,7 @@ def build_stylesheet() -> str:
         radius_chip=tokens.RADIUS_CHIP,
         space_1=tokens.SPACE_1,
         space_2=tokens.SPACE_2,
+        icon_size=tokens.ICON_SIZE,
         space_3=tokens.SPACE_3,
         space_4=tokens.SPACE_4,
         control_height_default=tokens.CONTROL_HEIGHT_DEFAULT,

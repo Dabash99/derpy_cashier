@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from PySide2.QtCore import Qt, Signal
-from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from derby.core.components.badge import TONE_NEUTRAL, TONE_SUCCESS, Badge
 from derby.core.components.button_grid import ButtonGrid
@@ -191,4 +191,14 @@ def fill_cards_grid(grid, cards: List[QWidget], columns: int = 3) -> None:
         grid.setColumnStretch(column, 1)
     for index, card in enumerate(cards):
         row, column = divmod(index, columns)
+        # Ignored width: otherwise each card's own size hint leaks into the
+        # column widths and "equal" columns come out a few px apart.
+        card.setSizePolicy(QSizePolicy.Ignored, card.sizePolicy().verticalPolicy())
         grid.addWidget(card, row, column)
+    # QGridLayout adds no spacing around an empty column, which would widen
+    # the cards of a short last row; empty placeholder cells keep every
+    # column exactly as wide as in the full rows.
+    for column in range(len(cards) % columns or columns, columns):
+        placeholder = QWidget()
+        placeholder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        grid.addWidget(placeholder, (len(cards) - 1) // columns, column)

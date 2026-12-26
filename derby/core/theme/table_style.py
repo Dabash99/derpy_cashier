@@ -30,6 +30,7 @@ def configure_table(table: QTableWidget, stretch_columns: Iterable[int], fixed_w
     table.verticalHeader().setDefaultSectionSize(tokens.CONTROL_HEIGHT_ROW)
     table.verticalHeader().setMinimumSectionSize(tokens.CONTROL_HEIGHT_ROW)
     table.verticalHeader().setVisible(False)
+    table.setShowGrid(False)  # Figma rows only have a subtle bottom border
     # ElideRight is correct under RTL, not a bug to work around: it keeps
     # the start of the (logical) string and appends "…" at its end, which
     # renders at the visual LEFT -- the reading-end side for RTL text.
