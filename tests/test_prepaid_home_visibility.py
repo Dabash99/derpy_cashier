@@ -41,7 +41,8 @@ def test_prepaid_device_card_is_busy_and_cannot_start_another_session(qapp, db_c
 
     card = _DeviceCard(db_conn, device["id"], owner)
 
-    assert card._state_label.text() == "مدفوع مقدماً"
+    # Figma: the header badge reads "دفع مقدم (Single)" while a prepaid timer runs.
+    assert card._state_label.text().startswith("دفع مقدم")
     assert card._start_single_button.isHidden()
     assert card._prepaid_start_button.isHidden()
     with pytest.raises(SessionRunningError):

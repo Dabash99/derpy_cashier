@@ -29,6 +29,11 @@ class StripCard(QFrame):
         self.setProperty("variant", variant)
         self._strip_color = QColor(tokens.AMBER_500)
         self._watermark: Optional[QPixmap] = None
+        self._watermark_opacity = WATERMARK_OPACITY
+
+    def set_watermark_opacity(self, opacity: float) -> None:
+        self._watermark_opacity = opacity
+        self.update()
 
     def set_strip_color(self, color_hex: str) -> None:
         self._strip_color = QColor(color_hex)
@@ -58,6 +63,6 @@ class StripCard(QFrame):
             logical_height = self._watermark.height() / self._watermark.devicePixelRatio()
             x = WATERMARK_MARGIN_LEFT
             y = self.height() - WATERMARK_MARGIN_BOTTOM - logical_height
-            painter.setOpacity(WATERMARK_OPACITY)
+            painter.setOpacity(self._watermark_opacity)
             painter.drawPixmap(QRectF(x, y, logical_width, logical_height), self._watermark, QRectF(self._watermark.rect()))
         painter.end()

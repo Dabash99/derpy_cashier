@@ -47,8 +47,8 @@ def test_device_card_buttons_visible_per_state(qapp, db_conn):
     assert not card._switch_button.isHidden()
     assert not card._stop_button.isHidden()
     assert not card._adjust_start_button.isHidden()
-    assert not card._mode_badge_label.isHidden()
-    assert card._mode_badge_label.text() == "Single"
+    # The mode is part of the header state badge now ("شغال (Single)").
+    assert "Single" in card._state_label.text()
 
     # Stopped with a billed line: start again, open/move the invoice.
     card._on_stop()

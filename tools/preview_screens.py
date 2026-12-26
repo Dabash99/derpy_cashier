@@ -22,6 +22,7 @@ import os
 import sys
 import tempfile
 import traceback
+from datetime import timedelta
 from pathlib import Path
 
 _work_dir = Path(tempfile.mkdtemp(prefix="derby_preview_"))
@@ -179,6 +180,21 @@ def _save(widget, name: str, size=(1100, 720)) -> None:
     widget.close()
 
 
+def _ps_prepaid_pages(conn, owner):
+    """PlayStation screen with a running prepaid timer on the second device,
+    then (after back-dating the timer) an expired one."""
+    from derby.core.utils.time_utils import utc_now
+
+    device = ps_devices_repo.list_devices(conn)[1]
+    ps_devices_repo.set_rates(conn, device["id"], 4000, 6000)
+    ps_service.start_prepaid_session(conn, device["id"], "single", 3000, "cash", owner)
+    _save(PlaystationScreen(conn, owner), "playstation_prepaid_running", size=(1126, 768))
+    long_ago = (utc_now() - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+    conn.execute("UPDATE ps_prepaid_timers SET started_at_utc = ? WHERE device_id = ?", (long_ago, device["id"]))
+    conn.commit()
+    return PlaystationScreen(conn, owner)
+
+
 def _pos_working_page(conn, user, ids):
     screen = PosScreen(conn, user)
     screen.open_order(ids["busy_order_id"])
@@ -253,6 +269,7 @@ def main() -> int:
     _try("pos_working", lambda: _pos_working_page(conn, cashier, ids))
     _try("tables_screen", lambda: TablesScreen(conn, owner))
     _try("playstation_screen", lambda: PlaystationScreen(conn, owner))
+    _try("playstation_prepaid_expired", lambda: _ps_prepaid_pages(conn, owner))
     _try("menu_screen", lambda: MenuScreen(conn, owner["id"]))
     _try("expenses_screen", lambda: ExpensesScreen(conn, owner))
     _try("reports_screen", lambda: ReportsScreen(conn, owner))

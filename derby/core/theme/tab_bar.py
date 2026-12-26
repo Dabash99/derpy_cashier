@@ -43,4 +43,5 @@ def configure_tab_widget(tab_widget: QTabWidget) -> None:
     # can legitimately not all fit at 1024px -- scrolling to the rest is
     # the right fallback, not squeezing/clipping them back down.
     bar.setExpanding(False)
+    bar.setDrawBase(False)  # Figma tabs have no baseline, only the selected underline
     tab_widget.setTabBar(bar)

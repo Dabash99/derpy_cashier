@@ -424,6 +424,108 @@ def build_stylesheet() -> str:
         border-right: 4px solid {border_inverse};
     }}
 
+    /* ---- Table / Takeaway / Device cards (StripCard family) ------------ */
+
+    QFrame[variant="tableCard"] {{
+        background-color: {surface};
+        border: 1px solid {border_primary};
+        border-radius: {radius_lg}px;
+    }}
+
+    QFrame[variant="tableCard"] QLabel {{
+        background-color: transparent;
+    }}
+
+    QLabel[role="cardHeading"] {{
+        font-size: {font_size_title}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="cardBigNumber"] {{
+        font-size: {font_size_card_display}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="cardMetaCenter"] {{
+        color: {text_secondary};
+        font-size: {font_size_small}px;
+    }}
+
+    QLabel[role="cardMetaStrong"] {{
+        font-size: {font_size_small}px;
+        font-weight: 500;
+    }}
+
+    QLabel[role="cardFlag"] {{
+        color: {text_error};
+        font-size: {font_size_caption}px;
+        font-weight: 600;
+    }}
+
+    /* ---- PlayStation DeviceCard ---------------------------------------- */
+
+    QFrame[variant="deviceCard"] {{
+        background-color: {surface};
+        border: 1px solid {border_primary};
+        border-radius: {radius_lg}px;
+    }}
+
+    QFrame[variant="deviceCard"] QLabel {{
+        background-color: transparent;
+    }}
+
+    /* PrepaidExpired: error fill + 2px error border. While the alarm is
+       unacknowledged the card blinks to white on the "off" beat. */
+    QFrame[variant="deviceCard"][prepaidExpired="true"] {{
+        background-color: {surface_error};
+        border: 2px solid {border_error};
+    }}
+
+    QFrame[variant="deviceCard"][prepaidExpired="true"][flashOff="true"] {{
+        background-color: {surface};
+    }}
+
+    QLabel[role="cardBigNumberError"] {{
+        color: {text_error};
+        font-size: {font_size_card_display}px;
+        font-weight: 700;
+    }}
+
+    /* Figma card actions: 32px high (the match buttons stay 40px). */
+    QPushButton[dense="true"] {{
+        min-height: 30px;
+        padding: 0px {space_4}px;
+    }}
+
+    QPushButton[dense="true"]:focus {{
+        padding: 0px {space_4_less}px;
+    }}
+
+    /* Figma ProgressBar: 12px track, dark fill, fully rounded ends. */
+    QProgressBar {{
+        background-color: {border_primary};
+        border: none;
+        border-radius: 6px;
+        min-height: 12px;
+        max-height: 12px;
+    }}
+
+    QProgressBar::chunk {{
+        background-color: {jet_black};
+        border-radius: 6px;
+    }}
+
+    /* "طلب جديد" panel and other white panels that hold a form. */
+    QFrame[variant="panel"] {{
+        background-color: {surface};
+        border: 1px solid {border_primary};
+        border-radius: {radius_lg}px;
+    }}
+
+    QFrame[variant="panel"] QLabel {{
+        background-color: transparent;
+    }}
+
     /* ---- Cashier product cards (Phase 10) ------------------------------ */
 
     /* Figma ProductCard: radius 12, strip + watermark painted by StripCard. */
@@ -751,10 +853,16 @@ def build_stylesheet() -> str:
 
     /* ---- Tabs -------------------------------------------------- */
 
+    QTabWidget::pane {{
+        border: none;
+        background: transparent;
+    }}
+
     QTabBar::tab {{
         min-height: 44px;
         padding: 0px {space_4}px;
         margin-right: 0px;
+        border: none;
         color: {text_secondary};
         font-size: {font_size_subtitle}px;
         font-weight: 500;
@@ -773,6 +881,8 @@ def build_stylesheet() -> str:
         font_size_title=tokens.FONT_SIZE_TITLE,
         font_size_caption=tokens.FONT_SIZE_CAPTION,
         radius_xl=tokens.RADIUS_XL,
+        jet_black=tokens.JET_BLACK,
+        font_size_card_display=tokens.FONT_SIZE_DISPLAY_CARD,
         font_size_display=tokens.FONT_SIZE_DISPLAY,
         font_size_title_large=tokens.FONT_SIZE_TITLE_LARGE,
         border_inverse=tokens.BORDER_INVERSE,
@@ -788,7 +898,7 @@ def build_stylesheet() -> str:
         border_primary=tokens.BORDER_PRIMARY,
         border_secondary=tokens.BORDER_SECONDARY,
         border_focus=tokens.BORDER_FOCUS,
-        border_error=tokens.DANGER,
+        border_error=tokens.BORDER_ERROR,
         text_tertiary=tokens.TEXT_TERTIARY,
         text_action=tokens.TEXT_ACTION,
         text_success=tokens.TEXT_SUCCESS,

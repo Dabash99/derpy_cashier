@@ -5,7 +5,7 @@ move-to-table-only rule.
 """
 from __future__ import annotations
 
-from PySide2.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton
+from PySide2.QtWidgets import QDialog, QLabel, QPushButton
 
 from derby.core.db import categories_repo, orders_repo, products_repo, tables_repo, users_repo
 from derby.features.pos.invoice_dialog import InvoiceDialog
@@ -144,7 +144,7 @@ def test_takeaway_card_shows_all_four_actions_when_busy(qapp, db_conn):
 
     screen = TablesScreen(db_conn, owner)
     screen.reload()
-    card = screen._takeaway_layout.itemAt(0).widget()
+    card = screen._takeaway_grid.itemAt(0).widget()
     button_texts = {b.text() for b in card.findChildren(QPushButton)}
     assert button_texts == {"فتح الطلب", "دفع", "تحويل لترابيزة", "إلغاء الطلب"}
 
@@ -157,7 +157,7 @@ def test_takeaway_card_shows_only_close_when_empty(qapp, db_conn):
 
     screen = TablesScreen(db_conn, owner)
     screen.reload()
-    card = screen._takeaway_layout.itemAt(0).widget()
+    card = screen._takeaway_grid.itemAt(0).widget()
     button_texts = {b.text() for b in card.findChildren(QPushButton)}
     assert button_texts == {"إغلاق"}
 
@@ -166,10 +166,10 @@ def test_empty_state_shown_when_no_takeaway_orders(qapp, db_conn):
     owner = _owner(db_conn)
     screen = TablesScreen(db_conn, owner)
     screen.reload()
-    assert screen._takeaway_layout.count() == 1
-    label = screen._takeaway_layout.itemAt(0).widget()
-    assert isinstance(label, QLineEdit) is False  # sanity: it's the empty-state QLabel, not stray input
-    assert "لا توجد" in label.text()
+    # The empty-state sentence lives in the "طلب جديد" panel now.
+    assert screen._takeaway_grid.count() == 0
+    assert not screen._no_takeaway_label.isHidden()
+    assert "لا توجد" in screen._no_takeaway_label.text()
 
 
 def test_quick_pay_from_takeaway_card_pays_and_removes_it(qapp, db_conn):

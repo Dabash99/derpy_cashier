@@ -56,7 +56,10 @@ class Badge(QFrame):
         layout.addWidget(self._dot)
         self._label = QLabel(text)
         self._label.setProperty("role", "badgeText")
-        layout.addWidget(self._label)
+        # A long state ("دفع مقدم (Single) — انتهى الوقت") next to a long
+        # device name wraps to a second line rather than being clipped.
+        self._label.setWordWrap(True)
+        layout.addWidget(self._label, 1)
         self.set_tone(tone)
 
     def set_text(self, text: str) -> None:
