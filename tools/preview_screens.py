@@ -213,6 +213,29 @@ def _pos_working_page(conn, user, ids):
     return screen
 
 
+def _states_gallery():
+    """Loading skeleton + error banner + empty state + toast (Figma S/ states)."""
+    from PySide2.QtWidgets import QVBoxLayout, QWidget
+
+    from derby.core.components.banner import TONE_ERROR, Banner
+    from derby.core.components.empty_state import EmptyState
+    from derby.core.components.skeleton import LoadingSkeleton
+    from derby.core.components.toast import Toast
+
+    page = QWidget()
+    layout = QVBoxLayout(page)
+    layout.setContentsMargins(24, 24, 24, 24)
+    layout.setSpacing(16)
+    error = Banner("تعذّر تحميل البيانات", TONE_ERROR)
+    error.add_action("إعادة المحاولة", lambda: None)
+    layout.addWidget(error)
+    layout.addWidget(LoadingSkeleton(), 1)
+    layout.addWidget(EmptyState("لا توجد بيانات"))
+    page.toast = Toast(page)
+    page.toast.show_message("تم حفظ الطلب", duration_ms=60000)
+    return page
+
+
 def _tab_page(build_fn, index: int):
     """Screen with the given tab page selected (tab pages T/ and U/ in Figma)."""
     from PySide2.QtWidgets import QTabWidget
@@ -315,6 +338,7 @@ def main() -> int:
     _try("go_live_cleanup_dialog", lambda: GoLiveCleanupDialog(conn, owner, db_path))
     _try("closures_list_dialog", lambda: ClosuresListDialog(conn, owner, db_path))
 
+    _try("states_gallery", _states_gallery)
     tab_pages = [
         ("tab_tables_manage", lambda: TablesScreen(conn, owner), 1),
         ("tab_ps_manage", lambda: PlaystationScreen(conn, owner), 1),

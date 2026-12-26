@@ -45,6 +45,17 @@ stroke-weight per hierarchy level, and semantic (not raw hex) color
 tokens throughout the stylesheet. These match the token/contrast-test
 requirements below, so no conflicting guidance had to be resolved.
 
+## Redesign note (Figma "YK", 2026-12)
+
+The UI was re-skinned to the Figma file "YK" (light theme only). What
+changed versus the table below: the **app background is `#EFEBE5`**
+(Figma `surface-secondary`; cream `#FAF6F0` is now only the hover fill and
+the sidebar text color), cards are white with a `#B8B8BB` border and
+12/16px radii, the active sidebar text is `#9C6200`, and Montserrat was
+dropped -- **Cairo (Regular/Medium/SemiBold/Bold) is the only typeface**.
+`derby/core/theme/tokens.py` carries every Figma token; the 45/30/15/10
+ratio below is no longer a target. The logo rules are unchanged.
+
 ## Color palette (fixed)
 
 | Name | Hex | Role |

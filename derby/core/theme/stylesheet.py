@@ -263,6 +263,32 @@ def build_stylesheet() -> str:
         font-weight: 500;
     }}
 
+    /* Figma Toast (inverse pill) and Loading skeleton bars. */
+    QWidget[variant="toast"] {{
+        background-color: {sidebar_background};
+        border-radius: {radius_md}px;
+    }}
+
+    QLabel[role="toastText"] {{
+        color: {cream};
+        font-weight: 600;
+    }}
+
+    QFrame[variant="skeletonHeader"] {{
+        background-color: {sidebar_background};
+        border: none;
+        min-height: {header_min_height}px;
+        max-height: {header_min_height}px;
+    }}
+
+    QFrame[variant="skeletonBar"] {{
+        background-color: {border_secondary};
+        border: none;
+        border-radius: {radius_sm}px;
+        min-height: 16px;
+        max-height: 16px;
+    }}
+
     /* Figma EmptyState: 48px round plate + Label-1 SemiBold message. */
     QFrame[variant="emptyIcon"] {{
         background-color: {surface_secondary};
