@@ -83,6 +83,14 @@ def build_stylesheet() -> str:
         border: 1px solid {border_secondary};
     }}
 
+    /* Disabled wins over every variant fill (Figma Button / Disabled). */
+    QPushButton[variant="primary"]:disabled, QPushButton[variant="secondary"]:disabled,
+    QPushButton[variant="danger"]:disabled, QPushButton[danger="true"]:disabled {{
+        background-color: {disabled_fill};
+        color: {text_tertiary};
+        border: 1px solid {border_secondary};
+    }}
+
     QPushButton[variant="primary"] {{
         background-color: {primary_fill};
         color: {primary_text};
@@ -329,6 +337,12 @@ def build_stylesheet() -> str:
     QLabel[role="blockTitle"] {{
         font-size: {font_size_subtitle}px;
         font-weight: 700;
+    }}
+
+    /* Small muted explanation under a title or a toggle (Caption-1). */
+    QLabel[role="captionMuted"] {{
+        color: {text_secondary};
+        font-size: {font_size_caption}px;
     }}
 
     /* Secondary body text (footers, summaries). */
@@ -979,6 +993,12 @@ def build_stylesheet() -> str:
         border-radius: {radius_xl}px;
         gridline-color: {border_subtle};
         outline: 0;
+    }}
+
+    /* A table drawn inside a card: the card already has the border. */
+    QTableWidget[embedded="true"] {{
+        border: none;
+        border-radius: 0px;
     }}
 
     QHeaderView {{
