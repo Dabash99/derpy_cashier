@@ -27,6 +27,7 @@ _COLUMN_NAME_EN = 2
 _COLUMN_PRICE = 3
 _COLUMN_STATUS = 4
 _COLUMN_REVIEW = 5
+_COLUMN_ACTIONS = 6
 
 
 class ProductsTable(QWidget):
@@ -49,7 +50,7 @@ class ProductsTable(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(tokens.SPACE_3)
 
-        self._table = QTableWidget(0, 6)
+        self._table = QTableWidget(0, 7)
         self._table.setHorizontalHeaderLabels(
             [
                 ar.MENU_COLUMN_IMAGE,
@@ -58,70 +59,65 @@ class ProductsTable(QWidget):
                 ar.MENU_COLUMN_PRICE,
                 ar.MENU_COLUMN_STATUS,
                 ar.MENU_COLUMN_REVIEW,
+                ar.MENU_COLUMN_ACTIONS,
             ]
         )
         self._table.setIconSize(QSize(40, 40))
+        self._table.verticalHeader().setDefaultSectionSize(52)
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setSelectionBehavior(QTableWidget.SelectRows)
         configure_table(
             self._table,
             stretch_columns=(_COLUMN_NAME_AR, _COLUMN_NAME_EN),
-            fixed_widths={_COLUMN_IMAGE: 96, _COLUMN_PRICE: 120, _COLUMN_STATUS: 100, _COLUMN_REVIEW: 130},
+            fixed_widths={_COLUMN_IMAGE: 80, _COLUMN_PRICE: 110, _COLUMN_STATUS: 80, _COLUMN_REVIEW: 90, _COLUMN_ACTIONS: 240},
         )
         self._table.verticalScrollBar().valueChanged.connect(lambda _value: self._load_visible_thumbnails())
         self._table.cellDoubleClicked.connect(self._on_double_clicked)
-        self._table.itemSelectionChanged.connect(self._refresh_actions_state)
         layout.addWidget(self._table)
 
-        actions_row = QHBoxLayout()
-        actions_row.setSpacing(tokens.SPACE_3)
-        edit_button = QPushButton(ar.MENU_PRODUCT_EDIT_BUTTON)
-        edit_button.clicked.connect(self._on_edit_clicked)
-        actions_row.addWidget(edit_button)
-
-        self._toggle_active_button = QPushButton(ar.MENU_PRODUCT_DEACTIVATE_BUTTON)
-        self._toggle_active_button.clicked.connect(self._on_toggle_active_clicked)
-        actions_row.addWidget(self._toggle_active_button)
-
-        self._confirm_price_button = QPushButton(ar.MENU_PRODUCT_CONFIRM_PRICE_BUTTON)
-        self._confirm_price_button.clicked.connect(self._on_confirm_price_clicked)
-        actions_row.addWidget(self._confirm_price_button)
-
-        self._delete_button = QPushButton(ar.MENU_DELETE_BUTTON)
-        self._delete_button.setProperty("danger", "true")
-        self._delete_button.clicked.connect(self._on_delete_clicked)
-        actions_row.addWidget(self._delete_button)
-
-        self._restore_button = QPushButton(ar.MENU_RESTORE_BUTTON)
-        self._restore_button.clicked.connect(self._on_restore_clicked)
-        actions_row.addWidget(self._restore_button)
-
-        self._permanent_delete_button = QPushButton(ar.MENU_PERMANENT_DELETE_BUTTON)
-        self._permanent_delete_button.setProperty("danger", "true")
-        self._permanent_delete_button.clicked.connect(self._on_permanent_delete_clicked)
-        actions_row.addWidget(self._permanent_delete_button)
-
-        layout.addLayout(actions_row)
-        self._editing_actions = [edit_button, self._toggle_active_button, self._confirm_price_button, self._delete_button]
-        self._archived_actions = [self._restore_button, self._permanent_delete_button]
-        self._actions = self._editing_actions + self._archived_actions
-        self._apply_archived_mode()
-        self._refresh_actions_state()
+        # Figma: the actions are small buttons inside each row (created for
+        # the visible rows only, see _load_visible_thumbnails); they select
+        # the row and call the same handlers the old bottom buttons used.
 
     def set_archived_mode(self, archived_mode: bool) -> None:
-        """Switches the action row between the normal editor set (edit/
+        """Switches the per-row actions between the normal editor set (edit/
         activate/confirm price/delete) and the المحذوفة set (restore/
         permanent delete only) -- called by menu_screen when the
         "المحذوفة" filter is toggled."""
         self._archived_mode = archived_mode
-        self._apply_archived_mode()
-        self._refresh_actions_state()
+        self._loaded_rows = set()
+        for row in range(self._table.rowCount()):
+            self._table.removeCellWidget(row, _COLUMN_ACTIONS)
+        QTimer.singleShot(0, self._load_visible_thumbnails)
 
-    def _apply_archived_mode(self) -> None:
-        for widget in self._editing_actions:
-            widget.setVisible(not self._archived_mode)
-        for widget in self._archived_actions:
-            widget.setVisible(self._archived_mode)
+    def _build_row_actions(self, row: int, product) -> QWidget:
+        host = QWidget()
+        layout = QHBoxLayout(host)
+        layout.setContentsMargins(tokens.SPACE_2, 0, tokens.SPACE_2, 0)
+        layout.setSpacing(tokens.SPACE_2)
+
+        def add(text, handler, danger=False):
+            button = QPushButton(text)
+            button.setProperty("dense", "true")
+            if danger:
+                button.setProperty("danger", "true")
+            button.clicked.connect(lambda _c=False, r=row: (self._table.setCurrentCell(r, _COLUMN_NAME_AR), handler()))
+            layout.addWidget(button)
+
+        if self._archived_mode:
+            add(ar.MENU_RESTORE_BUTTON, self._on_restore_clicked)
+            add(ar.MENU_PERMANENT_DELETE_BUTTON, self._on_permanent_delete_clicked, danger=True)
+        else:
+            add(ar.MENU_PRODUCT_EDIT_BUTTON, self._on_edit_clicked)
+            add(
+                ar.MENU_PRODUCT_REACTIVATE_BUTTON if not product["is_active"] else ar.MENU_PRODUCT_DEACTIVATE_BUTTON,
+                self._on_toggle_active_clicked,
+            )
+            if product["needs_price_review"]:
+                add(ar.MENU_PRODUCT_CONFIRM_PRICE_BUTTON, self._on_confirm_price_clicked)
+            add(ar.MENU_DELETE_BUTTON, self._on_delete_clicked, danger=True)
+        layout.addStretch(1)
+        return host
 
     def set_products(self, products) -> None:
         self._products = list(products)
@@ -137,7 +133,6 @@ class ProductsTable(QWidget):
             review_text = ar.MENU_NEEDS_REVIEW_BADGE if product["needs_price_review"] else ""
             self._table.setItem(row, _COLUMN_REVIEW, centered_item(review_text))
         QTimer.singleShot(0, self._load_visible_thumbnails)
-        self._refresh_actions_state()
 
     def _load_visible_thumbnails(self) -> None:
         row_count = self._table.rowCount()
@@ -155,6 +150,7 @@ class ProductsTable(QWidget):
                 continue
             self._loaded_rows.add(row)
             product = self._products[row]
+            self._table.setCellWidget(row, _COLUMN_ACTIONS, self._build_row_actions(row, product))
             pixmap = images.load_thumbnail_pixmap(product["image_file"])
             item = self._table.item(row, _COLUMN_IMAGE)
             if pixmap is not None and item is not None:
@@ -165,18 +161,6 @@ class ProductsTable(QWidget):
         if row < 0 or row >= len(self._products):
             return None
         return self._products[row]["id"]
-
-    def _refresh_actions_state(self) -> None:
-        product_id = self.selected_product_id()
-        for widget in self._actions:
-            widget.setEnabled(product_id is not None)
-        if product_id is not None:
-            row = self._table.currentRow()
-            product = self._products[row]
-            if not self._archived_mode:
-                self._toggle_active_button.setText(
-                    ar.MENU_PRODUCT_REACTIVATE_BUTTON if not product["is_active"] else ar.MENU_PRODUCT_DEACTIVATE_BUTTON
-                )
 
     def _on_double_clicked(self, row: int, _column: int) -> None:
         if not self._archived_mode and 0 <= row < len(self._products):

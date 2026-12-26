@@ -305,6 +305,12 @@ def build_stylesheet() -> str:
         font-weight: 600;
     }}
 
+    /* Dialog heading (Figma Title-2 Bold, 20px). */
+    QLabel[role="dialogTitle"] {{
+        font-size: {font_size_title}px;
+        font-weight: 700;
+    }}
+
     /* Dialog total (Figma Display-1 Bold, action text color) and the
        green confirmation line ("الباقي: ..."). */
     QLabel[role="dialogTotal"] {{
@@ -663,11 +669,11 @@ def build_stylesheet() -> str:
     /* Figma card actions: 32px high (the match buttons stay 40px). */
     QPushButton[dense="true"] {{
         min-height: 30px;
-        padding: 0px {space_4}px;
+        padding: 0px {space_2}px;
     }}
 
     QPushButton[dense="true"]:focus {{
-        padding: 0px {space_4_less}px;
+        padding: 0px {dense_pad_focus}px;
     }}
 
     /* Figma ProgressBar: 12px track, dark fill, fully rounded ends. */
@@ -1104,6 +1110,7 @@ def build_stylesheet() -> str:
         amber_300=tokens.AMBER_300,
         amber_500=tokens.AMBER_500,
         header_min_height=40,
+        dense_pad_focus=tokens.SPACE_2 - 1,
         spin_up=resource_path("assets", "brand", "icons", "arrow-up-01-dark-24-1x.png").as_posix(),
         check_mark=resource_path("assets", "brand", "icons", "check-mark-dark-16-1x.png").as_posix(),
         # QSS min-height is the content box: subtract the 1px border (2px when focused).

@@ -20,13 +20,13 @@ def test_toast_shows_text_then_hides(qapp):
     assert toast.isHidden()
 
 
-def test_toast_sits_inside_the_parent_bottom_corner(qapp):
+def test_toast_sits_at_the_bottom_left_not_over_the_rtl_sidebar(qapp):
     parent = QWidget()
     parent.resize(600, 400)
     toast = Toast(parent)
     toast.show_message("x")
-    assert toast.geometry().right() <= parent.width()
-    assert toast.geometry().bottom() <= parent.height()
+    assert toast.geometry().left() == 24
+    assert toast.geometry().bottom() <= parent.height() - 24 + 1
 
 
 def test_skeleton_has_figma_grid(qapp):

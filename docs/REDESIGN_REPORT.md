@@ -29,3 +29,19 @@ Final state: **1349 passed, 1 skipped**, `ruff check .` clean.
   subtracts the border).
 * Cashier `C/Drawer` shows "مراجعة البضاعة" in Figma; the existing
   owner-only permission is kept, so the cashier does not see it.
+
+## Final round
+Compared against Figma screenshots (not metadata): P/Discount, P/Cancel order,
+P/Start PS session, P/Move invoice, P/Add expense, P/Drawer movement,
+C/Tables (incl. EmptyOrder and TakeawayCard), T/Settings -- Users.
+Fixed: dialog heading (from the window title), labels above fields in every
+QFormLayout dialog, footer buttons pinned to the start edge with
+primary/secondary roles; Users tab rebuilt as a card with labelled fields;
+Menu row actions are now small buttons inside each row (same handlers, they
+select the row first); Toast is placed bottom-left (the right corner is the
+RTL sidebar) -- verified in a real MainWindow; dense buttons use 8px padding.
+Not fetched (pattern-verified only): P/Add product, P/Cancel invoice,
+P/New inventory item, P/Lock confirm, the other eight C/ screens (structure
+checked from metadata), the other T/U tab pages, Reports monthly/custom.
+Toast and LoadingSkeleton are intentionally not wired into any flow.
+Suite: 1349 passed, 1 skipped; ruff clean.

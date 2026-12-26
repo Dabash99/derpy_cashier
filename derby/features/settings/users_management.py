@@ -11,6 +11,7 @@ from PySide2.QtCore import QRegExp
 from PySide2.QtGui import QRegExpValidator
 from PySide2.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -22,6 +23,7 @@ from PySide2.QtWidgets import (
 )
 
 from derby.core import audit_service
+from derby.core.components.field import LabeledField
 from derby.core.db import users_repo
 from derby.core.i18n import ar
 from derby.core.theme import tokens
@@ -45,8 +47,17 @@ class UsersManagementWidget(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        # Figma T/Settings -- Users: one white 20px-padded card, bold
+        # heading, the list, then labelled fields in rows of equal width
+        # with the add button at the start edge.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        outer.addWidget(card)
+        outer.addStretch(1)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
         layout.setSpacing(tokens.SPACE_3)
 
         title = QLabel(ar.USERS_TITLE)
@@ -67,58 +78,76 @@ class UsersManagementWidget(QWidget):
 
     def _build_add_section(self) -> QWidget:
         section = QWidget()
-        row = QHBoxLayout(section)
-        row.setContentsMargins(0, 0, 0, 0)
+        section.setProperty("variant", "plain")
+        column = QVBoxLayout(section)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(tokens.SPACE_3)
+        row = QHBoxLayout()
+        row.setSpacing(tokens.SPACE_3)
+        column.addLayout(row)
 
         self._add_name_input = QLineEdit()
         self._add_name_input.setPlaceholderText(ar.USERS_NAME_LABEL)
-        row.addWidget(self._add_name_input)
+        row.addWidget(LabeledField(ar.USERS_NAME_LABEL, self._add_name_input, width=0), 1)
 
         self._add_role_input = QComboBox()
         self._add_role_input.addItem(ar.USERS_ROLE_CASHIER, users_repo.ROLE_CASHIER)
         self._add_role_input.addItem(ar.USERS_ROLE_OWNER, users_repo.ROLE_OWNER)
-        row.addWidget(self._add_role_input)
+        row.addWidget(LabeledField(ar.USERS_ROLE_LABEL, self._add_role_input, width=0), 1)
 
         self._add_pin_input = _pin_input()
         self._add_pin_input.setPlaceholderText(ar.USERS_PIN_LABEL)
-        row.addWidget(self._add_pin_input)
+        row.addWidget(LabeledField(ar.USERS_PIN_LABEL, self._add_pin_input, width=0), 1)
 
         self._add_pin_confirm_input = _pin_input()
         self._add_pin_confirm_input.setPlaceholderText(ar.USERS_PIN_CONFIRM_LABEL)
-        row.addWidget(self._add_pin_confirm_input)
+        row.addWidget(LabeledField(ar.USERS_PIN_CONFIRM_LABEL, self._add_pin_confirm_input, width=0), 1)
 
         add_button = QPushButton(ar.USERS_ADD_BUTTON)
+        add_button.setProperty("variant", "primary")
         add_button.clicked.connect(self._on_add_user)
-        row.addWidget(add_button)
+        button_row = QHBoxLayout()
+        button_row.addWidget(add_button)
+        button_row.addStretch(1)
+        column.addLayout(button_row)
 
         return section
 
     def _build_actions_section(self) -> QWidget:
         section = QWidget()
-        row = QHBoxLayout(section)
-        row.setContentsMargins(0, 0, 0, 0)
+        section.setProperty("variant", "plain")
+        column = QVBoxLayout(section)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(tokens.SPACE_3)
+        row = QHBoxLayout()
+        row.setSpacing(tokens.SPACE_3)
+        column.addLayout(row)
 
         self._rename_input = QLineEdit()
         self._rename_input.setPlaceholderText(ar.USERS_NAME_LABEL)
-        row.addWidget(self._rename_input)
-        rename_button = QPushButton(ar.USERS_RENAME_BUTTON)
-        rename_button.clicked.connect(self._on_rename)
-        row.addWidget(rename_button)
+        row.addWidget(LabeledField(ar.USERS_NAME_LABEL, self._rename_input, width=0), 1)
 
         self._new_pin_input = _pin_input()
         self._new_pin_input.setPlaceholderText(ar.USERS_PIN_LABEL)
-        row.addWidget(self._new_pin_input)
+        row.addWidget(LabeledField(ar.USERS_NEW_PIN_LABEL, self._new_pin_input, width=0), 1)
 
         self._new_pin_confirm_input = _pin_input()
         self._new_pin_confirm_input.setPlaceholderText(ar.USERS_PIN_CONFIRM_LABEL)
-        row.addWidget(self._new_pin_confirm_input)
+        row.addWidget(LabeledField(ar.USERS_PIN_CONFIRM_LABEL, self._new_pin_confirm_input, width=0), 1)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(tokens.SPACE_3)
         change_pin_button = QPushButton(ar.USERS_CHANGE_PIN_BUTTON)
         change_pin_button.clicked.connect(self._on_change_pin)
-        row.addWidget(change_pin_button)
-
+        buttons.addWidget(change_pin_button)
+        rename_button = QPushButton(ar.USERS_RENAME_BUTTON)
+        rename_button.clicked.connect(self._on_rename)
+        buttons.addWidget(rename_button)
         self._toggle_active_button = QPushButton(ar.USERS_DEACTIVATE_BUTTON)
         self._toggle_active_button.clicked.connect(self._on_toggle_active)
-        row.addWidget(self._toggle_active_button)
+        buttons.addWidget(self._toggle_active_button)
+        buttons.addStretch(1)
+        column.addLayout(buttons)
 
         self._actions_section = section
         self._actions_section.setEnabled(False)

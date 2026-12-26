@@ -36,14 +36,16 @@ class Toast(QWidget):
         return self._label.text()
 
     def show_message(self, text: str, duration_ms: int = DEFAULT_DURATION_MS) -> None:
-        """Shows `text` at the parent's bottom reading-start corner (Figma:
-        24px from the edges) for `duration_ms`."""
+        """Shows `text` at the parent's bottom-LEFT corner, 24px from the
+        edges (Figma x=24,y=696 of 1366x768). With the RTL sidebar on the
+        right, that is the bottom of the content area -- the right corner
+        would land on the (black) sidebar."""
         self._label.setText(text)
         self.adjustSize()
         parent = self.parentWidget()
         if parent is not None:
             self.move(
-                parent.width() - self.width() - tokens.SPACE_6,
+                tokens.SPACE_6,
                 parent.height() - self.height() - tokens.SPACE_6,
             )
         self.show()

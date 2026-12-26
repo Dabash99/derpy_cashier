@@ -338,6 +338,11 @@ def main() -> int:
     _try("go_live_cleanup_dialog", lambda: GoLiveCleanupDialog(conn, owner, db_path))
     _try("closures_list_dialog", lambda: ClosuresListDialog(conn, owner, db_path))
 
+    from derby.features.expenses.expense_dialog import ExpenseDialog
+    from derby.features.inventory.drawer_dialogs import DepositDialog
+
+    _try("deposit_dialog", lambda: DepositDialog(conn, owner))
+    _try("expense_dialog", lambda: ExpenseDialog(conn, owner))
     _try("states_gallery", _states_gallery)
     tab_pages = [
         ("tab_tables_manage", lambda: TablesScreen(conn, owner), 1),
