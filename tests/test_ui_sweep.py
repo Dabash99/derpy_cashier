@@ -144,6 +144,13 @@ def _check_text_and_rtl(mw):
         full_area = max(1, full_rect.width() * full_rect.height())
         if visible_area / full_area < 0.8:
             continue
+        # Scrolled out of a scroll area that ends above the window edge
+        # (settings tabs have a sticky save bar below their scroll area):
+        # the widget's rect is still inside the window but it is clipped
+        # away, so its visible region is empty.
+        clipped_bounds = widget.visibleRegion().boundingRect()
+        if clipped_bounds.width() * clipped_bounds.height() / full_area < 0.8:
+            continue
         cropped = full_image.copy(widget_rect)
         assert _has_ink(cropped), "invisible text (no ink pixels at all): {0!r} on {1}".format(
             text, type(widget.parent()).__name__
