@@ -51,6 +51,7 @@ from derby.core.db import (  # noqa: E402
 )
 from derby.core.db.connection import connect  # noqa: E402
 from derby.core.db.migrations import run_pending_migrations  # noqa: E402
+from derby.core.theme import dialog_style  # noqa: E402
 from derby.core.theme.fonts import load_bundled_fonts  # noqa: E402
 from derby.core.theme.stylesheet import build_stylesheet  # noqa: E402
 from derby.features.audit.audit_log_screen import AuditLogScreen  # noqa: E402
@@ -212,6 +213,16 @@ def _pos_working_page(conn, user, ids):
     return screen
 
 
+def _tab_page(build_fn, index: int):
+    """Screen with the given tab page selected (tab pages T/ and U/ in Figma)."""
+    from PySide2.QtWidgets import QTabWidget
+
+    screen = build_fn()
+    tabs = screen.findChildren(QTabWidget)
+    tabs[0].setCurrentIndex(index)
+    return screen
+
+
 def _try(label: str, build_fn) -> None:
     if not _wanted(label):
         return
@@ -258,6 +269,7 @@ def main() -> int:
     load_bundled_fonts()
     app.setLayoutDirection(Qt.RightToLeft)
     app.setStyleSheet(build_stylesheet())
+    app._dialog_spacing_filter = dialog_style.install(app)
 
     db_path = _work_dir / "preview.db"
     conn = connect(db_path)
@@ -302,6 +314,28 @@ def main() -> int:
     _try("move_order_dialog", lambda: MoveOrderDialog(conn, ids["busy_order_id"], owner))
     _try("go_live_cleanup_dialog", lambda: GoLiveCleanupDialog(conn, owner, db_path))
     _try("closures_list_dialog", lambda: ClosuresListDialog(conn, owner, db_path))
+
+    tab_pages = [
+        ("tab_tables_manage", lambda: TablesScreen(conn, owner), 1),
+        ("tab_ps_manage", lambda: PlaystationScreen(conn, owner), 1),
+        ("tab_menu_addons", lambda: MenuScreen(conn, owner), 1),
+        ("tab_expenses_types", lambda: ExpensesScreen(conn, owner), 1),
+        ("tab_expenses_recurring", lambda: ExpensesScreen(conn, owner), 2),
+        ("tab_inventory_purchases", lambda: InventoryScreen(conn, owner), 1),
+        ("tab_inventory_suppliers", lambda: InventoryScreen(conn, owner), 2),
+        ("tab_shifts_history", lambda: ShiftsEmployeesScreen(conn, owner), 1),
+        ("tab_shifts_attendance", lambda: ShiftsEmployeesScreen(conn, owner), 2),
+        ("tab_shifts_employees", lambda: ShiftsEmployeesScreen(conn, owner), 3),
+        ("tab_shifts_payroll", lambda: ShiftsEmployeesScreen(conn, owner), 4),
+        ("tab_settings_users", lambda: SettingsScreen(conn, owner, db_path), 1),
+        ("tab_settings_updates", lambda: SettingsScreen(conn, owner, db_path), 2),
+        ("tab_settings_backup", lambda: SettingsScreen(conn, owner, db_path), 3),
+        ("tab_settings_extras", lambda: SettingsScreen(conn, owner, db_path), 4),
+        ("tab_settings_about", lambda: SettingsScreen(conn, owner, db_path), 5),
+        ("tab_settings_advanced", lambda: SettingsScreen(conn, owner, db_path), 6),
+    ]
+    for tab_label, factory, tab_index in tab_pages:
+        _try(tab_label, lambda factory=factory, tab_index=tab_index: _tab_page(factory, tab_index))
 
     conn.close()
     empty_conn.close()

@@ -22,7 +22,7 @@ from derby.core.db.connection import connect
 from derby.core.db.migrations import run_pending_migrations
 from derby.core.events import bus
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import dialog_style, icons
 from derby.core.theme.fonts import CAIRO_FAMILY, load_bundled_fonts
 from derby.core.theme.scale import size_dialog
 from derby.core.theme.stylesheet import build_stylesheet
@@ -358,6 +358,7 @@ def main() -> int:
     load_bundled_fonts()
     app.setFont(QFont(CAIRO_FAMILY, 10))
     app.setStyleSheet(build_stylesheet())
+    app._dialog_spacing_filter = dialog_style.install(app)
     icon_pixmap = icons.icon_mark_pixmap("mono-black", 256)
     if not icon_pixmap.isNull():
         app.setWindowIcon(QIcon(icon_pixmap))

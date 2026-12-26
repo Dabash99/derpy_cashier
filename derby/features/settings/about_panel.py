@@ -14,7 +14,7 @@ from PySide2.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 import derby
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import icons, tokens
 from derby.core.utils import error_log
 from derby.core.utils.paths import app_data_dir
 
@@ -23,6 +23,8 @@ class AboutPanel(QWidget):
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         layout.setAlignment(Qt.AlignTop)
         layout.setSpacing(10)
 

@@ -20,6 +20,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import expense_categories_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.features.expenses import expenses_service
 
 _CATEGORY_ID_ROLE = 1000
@@ -37,8 +38,10 @@ class ExpenseCategoriesPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         title = QLabel(ar.EXPENSE_CATEGORIES_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         layout.addWidget(title)
 
         self._list = QListWidget()

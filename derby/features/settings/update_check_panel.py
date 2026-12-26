@@ -13,6 +13,7 @@ from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from derby.core.db import audit_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.updates.update_check import (
     FAILURE_INVALID,
     FAILURE_OFFLINE,
@@ -33,6 +34,8 @@ class UpdateCheckPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
         button_row = QHBoxLayout()
         self._check_button = QPushButton(ar.UPDATE_CHECK_BUTTON)

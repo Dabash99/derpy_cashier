@@ -30,6 +30,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import addons_repo, recipes_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import format_egp
 from derby.features.inventory.recipe_editor_dialog import RecipeEditorDialog
 from derby.features.menu import menu_service
@@ -50,6 +51,8 @@ class AddonGroupsPanel(QWidget):
 
     def _build_ui(self) -> None:
         outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        outer.setSpacing(tokens.SPACE_4)
 
         addons_column = QVBoxLayout()
         addons_column.addWidget(QLabel(ar.MENU_ADDON_GROUP_NAME_LABEL))
@@ -107,11 +110,11 @@ class AddonGroupsPanel(QWidget):
         ]
         self._addon_archived_actions = [self._restore_addon_button, self._permanent_delete_addon_button]
 
-        outer.addLayout(addons_column, 2)
+        outer.addLayout(addons_column, 1)
 
         groups_column = QVBoxLayout()
         groups_title = QLabel(ar.MENU_ADDON_GROUPS_TITLE)
-        groups_title.setProperty("role", "title")
+        groups_title.setProperty("role", "blockTitle")
         groups_column.addWidget(groups_title)
 
         self._groups_list = QListWidget()

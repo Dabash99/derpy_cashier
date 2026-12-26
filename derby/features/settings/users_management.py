@@ -24,6 +24,7 @@ from PySide2.QtWidgets import (
 from derby.core import audit_service
 from derby.core.db import users_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.pin_hash import is_valid_pin_format
 
 
@@ -45,9 +46,11 @@ class UsersManagementWidget(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
         title = QLabel(ar.USERS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         layout.addWidget(title)
 
         self._list = QListWidget()

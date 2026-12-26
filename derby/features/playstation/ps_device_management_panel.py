@@ -21,6 +21,7 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import ps_devices_repo
 from derby.core.i18n import ar
 from derby.core.theme import tokens
@@ -54,9 +55,18 @@ class PsDeviceManagementPanel(QWidget):
         content = QWidget()
         scroll_area.setWidget(content)
         outer.addWidget(scroll_area)
-        layout = QVBoxLayout(content)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, tokens.SPACE_4, 0, tokens.SPACE_6)
+        # Figma U/PlayStation management: one white 20px-padded card.
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        content_layout.addWidget(card)
+        content_layout.addStretch(1)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
+        layout.setSpacing(tokens.SPACE_3)
         title = QLabel(ar.PS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         layout.addWidget(title)
 
         self._list = QListWidget()
@@ -70,63 +80,68 @@ class PsDeviceManagementPanel(QWidget):
         layout.addWidget(self._message_label)
 
         add_row = QHBoxLayout()
+        add_row.setSpacing(tokens.SPACE_3)
         self._new_name_input = QLineEdit()
         self._new_name_input.setPlaceholderText(ar.PS_DEVICE_NAME_PLACEHOLDER)
-        add_row.addWidget(self._new_name_input)
+        add_row.addWidget(LabeledField(ar.PS_DEVICE_NAME_PLACEHOLDER, self._new_name_input, width=0), 1)
         add_button = QPushButton(ar.PS_DEVICE_ADD_BUTTON)
         add_button.clicked.connect(self._on_add)
-        add_row.addWidget(add_button)
+        add_row.addWidget(add_button, 0, Qt.AlignBottom)
         layout.addLayout(add_row)
 
         rename_row = QHBoxLayout()
+        rename_row.setSpacing(tokens.SPACE_3)
         self._rename_input = QLineEdit()
-        rename_row.addWidget(self._rename_input)
+        rename_row.addWidget(LabeledField(ar.PS_DEVICE_RENAME_LABEL, self._rename_input, width=0), 1)
         rename_button = QPushButton(ar.PS_DEVICE_RENAME_BUTTON)
         rename_button.clicked.connect(self._on_rename)
-        rename_row.addWidget(rename_button)
+        rename_row.addWidget(rename_button, 0, Qt.AlignBottom)
         layout.addLayout(rename_row)
 
         rates_row = QHBoxLayout()
-        rates_row.addWidget(QLabel(ar.PS_DEVICE_SINGLE_RATE_LABEL))
+        rates_row.setSpacing(tokens.SPACE_3)
         self._single_rate_input = QLineEdit()
-        rates_row.addWidget(self._single_rate_input)
-        rates_row.addWidget(QLabel(ar.PS_DEVICE_MULTI_RATE_LABEL))
+        rates_row.addWidget(LabeledField(ar.PS_DEVICE_SINGLE_RATE_LABEL, self._single_rate_input, width=0), 1)
         self._multi_rate_input = QLineEdit()
-        rates_row.addWidget(self._multi_rate_input)
+        rates_row.addWidget(LabeledField(ar.PS_DEVICE_MULTI_RATE_LABEL, self._multi_rate_input, width=0), 1)
         layout.addLayout(rates_row)
 
         match_prices_row = QHBoxLayout()
-        match_prices_row.addWidget(QLabel(ar.PS_DEVICE_SINGLE_MATCH_PRICE_LABEL))
+        match_prices_row.setSpacing(tokens.SPACE_3)
         self._single_match_price_input = QLineEdit()
-        match_prices_row.addWidget(self._single_match_price_input)
-        match_prices_row.addWidget(QLabel(ar.PS_DEVICE_MULTI_MATCH_PRICE_LABEL))
+        match_prices_row.addWidget(
+            LabeledField(ar.PS_DEVICE_SINGLE_MATCH_PRICE_LABEL, self._single_match_price_input, width=0), 1
+        )
         self._multi_match_price_input = QLineEdit()
-        match_prices_row.addWidget(self._multi_match_price_input)
+        match_prices_row.addWidget(
+            LabeledField(ar.PS_DEVICE_MULTI_MATCH_PRICE_LABEL, self._multi_match_price_input, width=0), 1
+        )
         save_rates_button = QPushButton(ar.PS_DEVICE_SAVE_RATES_BUTTON)
+        save_rates_button.setProperty("variant", "primary")
         save_rates_button.clicked.connect(self._on_save_rates)
-        match_prices_row.addWidget(save_rates_button)
+        match_prices_row.addWidget(save_rates_button, 0, Qt.AlignBottom)
         layout.addLayout(match_prices_row)
 
         interval_row = QHBoxLayout()
-        interval_row.addWidget(QLabel(ar.PS_DEVICE_MATCH_INTERVAL_LABEL))
         self._match_interval_input = QSpinBox()
         self._match_interval_input.setRange(1, 240)
         self._match_interval_input.setValue(15)
-        interval_row.addWidget(self._match_interval_input)
+        interval_row.addWidget(LabeledField(ar.PS_DEVICE_MATCH_INTERVAL_LABEL, self._match_interval_input, width=0), 1)
         interval_row.addStretch(1)
         layout.addLayout(interval_row)
 
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(tokens.SPACE_3)
         up_button = QPushButton(ar.MENU_CATEGORY_MOVE_UP_BUTTON)
         up_button.clicked.connect(lambda: self._on_move(-1))
-        actions_row.addWidget(up_button)
+        actions_row.addWidget(up_button, 1)
         down_button = QPushButton(ar.MENU_CATEGORY_MOVE_DOWN_BUTTON)
         down_button.clicked.connect(lambda: self._on_move(1))
-        actions_row.addWidget(down_button)
+        actions_row.addWidget(down_button, 1)
 
         self._toggle_active_button = QPushButton(ar.PS_DEVICE_DEACTIVATE_BUTTON)
         self._toggle_active_button.clicked.connect(self._on_toggle_active)
-        actions_row.addWidget(self._toggle_active_button)
+        actions_row.addWidget(self._toggle_active_button, 1)
         layout.addLayout(actions_row)
 
         self._actions = [

@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import sqlite3
 
-from PySide2.QtCore import Signal
+from PySide2.QtCore import Qt, Signal
 from PySide2.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -18,8 +19,10 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import orders_repo, tables_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 
 _TABLE_ID_ROLE = 1000
 
@@ -34,12 +37,24 @@ class TablesManagementPanel(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        # Figma U/Tables management: one white 20px-padded card with a bold
+        # heading, the table list, labelled fields with their buttons, and
+        # the order / activate buttons in one row.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        outer.addWidget(card)
+        outer.addStretch(1)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
+        layout.setSpacing(tokens.SPACE_3)
         title = QLabel(ar.TABLES_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         layout.addWidget(title)
 
         self._list = QListWidget()
+        self._list.setMinimumHeight(tokens.CONTROL_HEIGHT_ROW * 3)
         self._list.currentItemChanged.connect(self._refresh_actions_state)
         layout.addWidget(self._list)
 
@@ -49,31 +64,36 @@ class TablesManagementPanel(QWidget):
         layout.addWidget(self._message_label)
 
         add_row = QHBoxLayout()
+        add_row.setSpacing(tokens.SPACE_3)
         self._new_name_input = QLineEdit()
         self._new_name_input.setPlaceholderText(ar.TABLES_NAME_PLACEHOLDER)
-        add_row.addWidget(self._new_name_input)
+        add_row.addWidget(LabeledField(ar.TABLES_NAME_PLACEHOLDER, self._new_name_input, width=0), 1)
         add_button = QPushButton(ar.TABLES_ADD_BUTTON)
         add_button.clicked.connect(self._on_add)
-        add_row.addWidget(add_button)
+        add_row.addWidget(add_button, 0, Qt.AlignBottom)
         layout.addLayout(add_row)
 
-        actions_row = QHBoxLayout()
+        rename_row = QHBoxLayout()
+        rename_row.setSpacing(tokens.SPACE_3)
         self._rename_input = QLineEdit()
-        actions_row.addWidget(self._rename_input)
+        rename_row.addWidget(LabeledField(ar.TABLES_RENAME_LABEL, self._rename_input, width=0), 1)
         rename_button = QPushButton(ar.TABLES_RENAME_BUTTON)
         rename_button.clicked.connect(self._on_rename)
-        actions_row.addWidget(rename_button)
+        rename_row.addWidget(rename_button, 0, Qt.AlignBottom)
+        layout.addLayout(rename_row)
 
+        actions_row = QHBoxLayout()
+        actions_row.setSpacing(tokens.SPACE_3)
         up_button = QPushButton(ar.MENU_CATEGORY_MOVE_UP_BUTTON)
         up_button.clicked.connect(lambda: self._on_move(-1))
-        actions_row.addWidget(up_button)
+        actions_row.addWidget(up_button, 1)
         down_button = QPushButton(ar.MENU_CATEGORY_MOVE_DOWN_BUTTON)
         down_button.clicked.connect(lambda: self._on_move(1))
-        actions_row.addWidget(down_button)
+        actions_row.addWidget(down_button, 1)
 
         self._toggle_active_button = QPushButton(ar.TABLES_DEACTIVATE_BUTTON)
         self._toggle_active_button.clicked.connect(self._on_toggle_active)
-        actions_row.addWidget(self._toggle_active_button)
+        actions_row.addWidget(self._toggle_active_button, 1)
         layout.addLayout(actions_row)
 
         self._actions = [rename_button, up_button, down_button, self._toggle_active_button]

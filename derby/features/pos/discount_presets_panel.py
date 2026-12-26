@@ -21,6 +21,7 @@ from PySide2.QtWidgets import (
 from derby.core import audit_service
 from derby.core.db import discount_presets_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import egp_to_piasters, format_egp
 from derby.features.pos.discount_math import DISCOUNT_KIND_FIXED, DISCOUNT_KIND_PERCENT
 
@@ -36,8 +37,10 @@ class DiscountPresetsPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         title = QLabel(ar.DISCOUNT_PRESETS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         layout.addWidget(title)
 
         self._list = QListWidget()

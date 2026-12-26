@@ -31,6 +31,7 @@ from derby.core import audit_service
 from derby.core.db import backup_log_repo, day_closures_repo, settings_repo
 from derby.core.i18n import ar
 from derby.core.integrations import whatsapp
+from derby.core.theme import tokens
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo, utc_now
 from derby.features.closing import backup_service, closing_service
 from derby.features.closing.backups_list_dialog import BackupsListDialog
@@ -62,6 +63,8 @@ class BackupClosingPanel(QWidget):
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
         outer = QVBoxLayout(content)
+        outer.setContentsMargins(0, tokens.SPACE_4, 0, tokens.SPACE_6)
+        outer.setSpacing(tokens.SPACE_3)
         form = QFormLayout()
         outer.addLayout(form)
 
@@ -122,7 +125,12 @@ class BackupClosingPanel(QWidget):
         self._status_label.setWordWrap(True)
         outer.addWidget(self._status_label)
 
+        # Six buttons in one row are wider than the content area at the
+        # 1366px minimum window (sidebar + padding), so they use two rows.
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(tokens.SPACE_3)
+        actions_row_2 = QHBoxLayout()
+        actions_row_2.setSpacing(tokens.SPACE_3)
         self._backup_now_button = QPushButton(ar.CLOSING_BACKUP_NOW_BUTTON)
         self._backup_now_button.clicked.connect(self._on_backup_now)
         actions_row.addWidget(self._backup_now_button)
@@ -135,14 +143,17 @@ class BackupClosingPanel(QWidget):
         actions_row.addWidget(self._retry_secondary_button)
         restore_button = QPushButton(ar.CLOSING_RESTORE_BUTTON)
         restore_button.clicked.connect(self._on_restore)
-        actions_row.addWidget(restore_button)
+        actions_row_2.addWidget(restore_button)
         list_button = QPushButton(ar.CLOSING_LIST_BUTTON)
         list_button.clicked.connect(self._on_open_list)
-        actions_row.addWidget(list_button)
+        actions_row_2.addWidget(list_button)
         backups_list_button = QPushButton(ar.CLOSING_BACKUPS_LIST_BUTTON)
         backups_list_button.clicked.connect(self._on_open_backups_list)
-        actions_row.addWidget(backups_list_button)
+        actions_row_2.addWidget(backups_list_button)
+        actions_row.addStretch(1)
+        actions_row_2.addStretch(1)
         outer.addLayout(actions_row)
+        outer.addLayout(actions_row_2)
 
         scroll_area.setWidget(content)
         page_layout.addWidget(scroll_area)
@@ -154,7 +165,7 @@ class BackupClosingPanel(QWidget):
         folder_input = QLineEdit()
         folder_input.textChanged.connect(self._update_same_drive_warning)
         browse_button = QPushButton("...")
-        browse_button.setFixedWidth(40)
+        browse_button.setFixedWidth(64)
         browse_button.clicked.connect(lambda: self._browse_folder(folder_input))
         test_button = QPushButton(ar.CLOSING_TEST_FOLDER_BUTTON)
         test_button.clicked.connect(lambda: self._on_test_folder(folder_input))

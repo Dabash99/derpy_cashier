@@ -37,8 +37,14 @@ def build_stylesheet() -> str:
         background-color: {background};
     }}
 
-    QMainWindow, QDialog {{
+    QMainWindow {{
         background-color: {background};
+    }}
+
+    /* Figma Dialog: white surface (24px padding / 14px gaps are applied by
+       theme/dialog_style.py, QSS padding does not move a layout). */
+    QDialog {{
+        background-color: {surface};
     }}
 
     /* ---- Buttons --------------------------------------------------- */
@@ -271,6 +277,20 @@ def build_stylesheet() -> str:
     QLabel[role="emptyMessage"] {{
         color: {text_secondary};
         font-weight: 600;
+    }}
+
+    /* Dialog total (Figma Display-1 Bold, action text color) and the
+       green confirmation line ("الباقي: ..."). */
+    QLabel[role="dialogTotal"] {{
+        color: {text_action};
+        font-size: {font_size_display}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="successText"] {{
+        color: {text_success};
+        font-size: {font_size_subtitle}px;
+        font-weight: 700;
     }}
 
     /* Block heading inside a page/card (Figma Label-1 Bold, 16px). */

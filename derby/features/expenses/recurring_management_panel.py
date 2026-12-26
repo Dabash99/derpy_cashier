@@ -23,6 +23,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import expense_categories_repo, recurring_expenses_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import piasters_to_plain_text
 from derby.features.expenses import expenses_service
 from derby.features.expenses.exceptions import InvalidAmountError
@@ -45,7 +46,7 @@ class RecurringManagementPanel(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         title = QLabel(ar.RECURRING_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "blockTitle")
         outer.addWidget(title)
 
         # List + form + buttons stacked in a plain QVBoxLayout can
@@ -58,6 +59,8 @@ class RecurringManagementPanel(QWidget):
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
         layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_3)
 
         self._list = QListWidget()
         self._list.currentItemChanged.connect(self._refresh_actions_state)
