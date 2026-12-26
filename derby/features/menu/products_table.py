@@ -5,10 +5,11 @@ cache -- a 106-row menu should never have to decode 106 images at once.
 """
 from __future__ import annotations
 
-from PySide2.QtCore import QSize, QTimer, Signal
-from PySide2.QtGui import QIcon
+from PySide2.QtCore import QSize, Qt, QTimer, Signal
+from PySide2.QtGui import QBrush, QColor, QIcon, QPainter, QPainterPath, QPixmap
 from PySide2.QtWidgets import (
     QHBoxLayout,
+    QHeaderView,
     QPushButton,
     QTableWidget,
     QVBoxLayout,
@@ -28,6 +29,30 @@ _COLUMN_PRICE = 3
 _COLUMN_STATUS = 4
 _COLUMN_REVIEW = 5
 _COLUMN_ACTIONS = 6
+
+
+_THUMB_SIZE = 44
+_THUMB_RADIUS = 8
+_ROW_HEIGHT = 56
+
+
+def _rounded_thumbnail(pixmap: QPixmap = None) -> QPixmap:
+    """A _THUMB_SIZE square with 8px corners. Without a product photo it is
+    the Figma ThumbCell placeholder (action-light square)."""
+    result = QPixmap(_THUMB_SIZE, _THUMB_SIZE)
+    result.fill(Qt.transparent)
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(0, 0, _THUMB_SIZE, _THUMB_SIZE, _THUMB_RADIUS, _THUMB_RADIUS)
+    if pixmap is None or pixmap.isNull():
+        painter.fillPath(path, QBrush(QColor(tokens.SURFACE_ACTION_LIGHT)))
+    else:
+        painter.setClipPath(path)
+        scaled = pixmap.scaled(_THUMB_SIZE, _THUMB_SIZE, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        painter.drawPixmap((_THUMB_SIZE - scaled.width()) // 2, (_THUMB_SIZE - scaled.height()) // 2, scaled)
+    painter.end()
+    return result
 
 
 class ProductsTable(QWidget):
@@ -62,15 +87,17 @@ class ProductsTable(QWidget):
                 ar.MENU_COLUMN_ACTIONS,
             ]
         )
-        self._table.setIconSize(QSize(40, 40))
-        self._table.verticalHeader().setDefaultSectionSize(52)
+        self._table.setIconSize(QSize(_THUMB_SIZE, _THUMB_SIZE))
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setSelectionBehavior(QTableWidget.SelectRows)
         configure_table(
             self._table,
             stretch_columns=(_COLUMN_NAME_AR, _COLUMN_NAME_EN),
-            fixed_widths={_COLUMN_IMAGE: 80, _COLUMN_PRICE: 110, _COLUMN_STATUS: 80, _COLUMN_REVIEW: 90, _COLUMN_ACTIONS: 240},
+            fixed_widths={_COLUMN_IMAGE: 84, _COLUMN_PRICE: 96, _COLUMN_STATUS: 72, _COLUMN_REVIEW: 80, _COLUMN_ACTIONS: 270},
         )
+        # Same height for every row, whatever buttons it has.
+        self._table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self._table.verticalHeader().setDefaultSectionSize(_ROW_HEIGHT)
         self._table.verticalScrollBar().valueChanged.connect(lambda _value: self._load_visible_thumbnails())
         self._table.cellDoubleClicked.connect(self._on_double_clicked)
         layout.addWidget(self._table)
@@ -92,6 +119,7 @@ class ProductsTable(QWidget):
 
     def _build_row_actions(self, row: int, product) -> QWidget:
         host = QWidget()
+        host.setProperty("variant", "plain")
         layout = QHBoxLayout(host)
         layout.setContentsMargins(tokens.SPACE_2, 0, tokens.SPACE_2, 0)
         layout.setSpacing(tokens.SPACE_2)
@@ -124,7 +152,9 @@ class ProductsTable(QWidget):
         self._loaded_rows = set()
         self._table.setRowCount(len(self._products))
         for row, product in enumerate(self._products):
-            self._table.setItem(row, _COLUMN_IMAGE, centered_item(""))
+            placeholder_item = centered_item("")
+            placeholder_item.setIcon(QIcon(_rounded_thumbnail()))
+            self._table.setItem(row, _COLUMN_IMAGE, placeholder_item)
             # Narrow columns elide long names with "…", so the full name is a tooltip.
             name_ar_item = right_item(product["name_ar"])
             name_ar_item.setToolTip(product["name_ar"])
@@ -159,7 +189,7 @@ class ProductsTable(QWidget):
             pixmap = images.load_thumbnail_pixmap(product["image_file"])
             item = self._table.item(row, _COLUMN_IMAGE)
             if pixmap is not None and item is not None:
-                item.setIcon(QIcon(pixmap))
+                item.setIcon(QIcon(_rounded_thumbnail(pixmap)))
 
     def selected_product_id(self):
         row = self._table.currentRow()
