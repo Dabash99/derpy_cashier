@@ -1,24 +1,5 @@
 # سجل التغييرات / Changelog
 
-## 2.0.0
-
-### بالعربي
-
-- إعادة تصميم كاملة للواجهة بهوية Y&K / Derby (ألوان وتوكنز Figma "YK"، خط Cairo فقط)، وتشمل كل الشاشات والنوافذ والحالات.
-- المنيو: صور مصغرة، أزرار الإجراءات داخل كل صف، أقسام كشريط chips فوق الجدول، أعمدة محسوبة من أطول اسم، وتاب الإضافات في كروت.
-- التقارير: شريط علوي واحد للتاريخ والتصدير، كروت في عمودين، وجدول الأيام قابل للطي.
-- الإعدادات: كروت بعنوان ووصف، شريط حفظ/تراجع ثابت، و"منطقة حساسة" للاستعادة والمسح.
-- الكاشير: اختيار الترابيزة بكروت وحالات (فاضية/مشغولة) ولوحة "طلب جديد" للتيك أواي.
-- الرئيسية: رسم المبيعات بالساعة يلوّن الساعة الحالية فقط، وصفوف BarRow للأصناف والأقسام.
-- تغيير سلوكي مقبول: زر ⌫ في شاشة الدخول بيمسح رقم واحد.
-- لا تغيير في قاعدة البيانات ولا الـ migrations.
-
-### English
-
-- Complete UI redesign (Y&K / Derby identity from the Figma "YK" file, Cairo as the only typeface) across every screen, dialog and state, plus polish of Menu, Reports, Settings, Cashier and Home.
-- Accepted behavior change: the login keypad's backspace deletes one digit.
-- No database or migration changes.
-
 ## Unreleased (batch: prepaid, matches timer, player tabs)
 
 - الرئيسية: شيل بطاقة "النقدية في الدرج"؛ الجهاز المدفوع مقدماً بقى بيظهر "مدفوع مقدماً" وفي الطلبات المفتوحة بعدّاد تنازلي، ومينفعش تبدأ عليه جلسة جديدة.
