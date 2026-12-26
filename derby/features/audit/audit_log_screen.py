@@ -22,9 +22,17 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import audit_repo, users_repo
 from derby.core.i18n import ar
-from derby.core.theme.table_style import centered_item, configure_table, mark_as_danger, right_item
+from derby.core.theme import tokens
+from derby.core.theme.table_style import (
+    centered_item,
+    configure_table,
+    mark_as_danger,
+    mark_as_stale,
+    right_item,
+)
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo, utc_now
 from derby.features.audit.action_labels import label_for_action
@@ -54,56 +62,54 @@ class AuditLogScreen(RefreshOnChangeMixin, QWidget):
     # --- UI ---------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        # Figma 16 Audit log: 24px padding / 16px gaps, five labelled filters
+        # of equal width (the free-text search the app already has is kept as
+        # a sixth field on its own row), table, pager, export buttons.
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.AUDIT_LOG_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         filters_row = QHBoxLayout()
+        filters_row.setSpacing(tokens.SPACE_3)
         today = to_cairo(utc_now()).date()
-        filters_row.addWidget(QLabel(ar.AUDIT_LOG_FROM_DATE_LABEL))
         self._from_date_input = QLineEdit((today - timedelta(days=30)).isoformat())
         self._from_date_input.editingFinished.connect(self._on_filters_changed)
-        filters_row.addWidget(self._from_date_input)
+        filters_row.addWidget(LabeledField(ar.AUDIT_LOG_FROM_DATE_LABEL, self._from_date_input, width=0), 1)
 
-        filters_row.addWidget(QLabel(ar.AUDIT_LOG_TO_DATE_LABEL))
         self._to_date_input = QLineEdit(today.isoformat())
         self._to_date_input.editingFinished.connect(self._on_filters_changed)
-        filters_row.addWidget(self._to_date_input)
+        filters_row.addWidget(LabeledField(ar.AUDIT_LOG_TO_DATE_LABEL, self._to_date_input, width=0), 1)
 
-        filters_row.addWidget(QLabel(ar.AUDIT_LOG_USER_LABEL))
         self._user_filter = QComboBox()
         self._user_filter.addItem(ar.AUDIT_LOG_FILTER_ALL, None)
         for row in users_repo.list_users(self._conn):
             self._user_filter.addItem(row["name"], row["id"])
         self._user_filter.currentIndexChanged.connect(self._on_filters_changed)
-        filters_row.addWidget(self._user_filter)
+        filters_row.addWidget(LabeledField(ar.AUDIT_LOG_USER_LABEL, self._user_filter, width=0), 1)
 
-        filters_row.addWidget(QLabel(ar.AUDIT_LOG_ACTION_LABEL))
         self._action_filter = QComboBox()
         self._action_filter.addItem(ar.AUDIT_LOG_FILTER_ALL, None)
         for action in audit_repo.distinct_actions(self._conn):
             self._action_filter.addItem(label_for_action(action), action)
         self._action_filter.currentIndexChanged.connect(self._on_filters_changed)
-        filters_row.addWidget(self._action_filter)
+        filters_row.addWidget(LabeledField(ar.AUDIT_LOG_ACTION_LABEL, self._action_filter, width=0), 1)
 
-        filters_row.addWidget(QLabel(ar.AUDIT_LOG_SEVERITY_LABEL))
         self._severity_filter = QComboBox()
         self._severity_filter.addItem(ar.AUDIT_LOG_FILTER_ALL, None)
         self._severity_filter.addItem(ar.AUDIT_LOG_SEVERITY_INFO, "info")
         self._severity_filter.addItem(ar.AUDIT_LOG_SEVERITY_WARNING, "warning")
         self._severity_filter.addItem(ar.AUDIT_LOG_SEVERITY_CRITICAL, "critical")
         self._severity_filter.currentIndexChanged.connect(self._on_filters_changed)
-        filters_row.addWidget(self._severity_filter)
+        filters_row.addWidget(LabeledField(ar.AUDIT_LOG_SEVERITY_LABEL, self._severity_filter, width=0), 1)
         layout.addLayout(filters_row)
 
-        search_row = QHBoxLayout()
-        search_row.addWidget(QLabel(ar.AUDIT_LOG_SEARCH_LABEL))
         self._search_input = QLineEdit()
         self._search_input.setPlaceholderText(ar.AUDIT_LOG_SEARCH_PLACEHOLDER)
         self._search_input.editingFinished.connect(self._on_filters_changed)
-        search_row.addWidget(self._search_input)
-        layout.addLayout(search_row)
+        layout.addWidget(LabeledField(ar.AUDIT_LOG_SEARCH_LABEL, self._search_input, width=0))
 
         self._table = QTableWidget(0, 6)
         self._table.setHorizontalHeaderLabels(
@@ -115,17 +121,21 @@ class AuditLogScreen(RefreshOnChangeMixin, QWidget):
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setSelectionBehavior(QTableWidget.SelectRows)
         self._table.cellDoubleClicked.connect(self._on_row_double_clicked)
-        configure_table(self._table, stretch_columns=(4,), fixed_widths={0: 130, 1: 110, 2: 160, 3: 110, 5: 70})
-        layout.addWidget(self._table)
+        configure_table(self._table, stretch_columns=(4,), fixed_widths={0: 170, 1: 120, 2: 170, 3: 120, 5: 100})
+        layout.addWidget(self._table, 1)
 
         pager_row = QHBoxLayout()
+        pager_row.setSpacing(tokens.SPACE_3)
         self._result_count_label = QLabel("")
+        self._result_count_label.setProperty("role", "bodySecondary")
         pager_row.addWidget(self._result_count_label)
         pager_row.addStretch(1)
         self._prev_button = QPushButton(ar.AUDIT_LOG_PREV_PAGE)
         self._prev_button.clicked.connect(self._on_prev_page)
+        self._prev_button.setProperty("variant", "secondary")
         pager_row.addWidget(self._prev_button)
         self._page_label = QLabel("")
+        self._page_label.setProperty("role", "bodySecondary")
         pager_row.addWidget(self._page_label)
         self._next_button = QPushButton(ar.AUDIT_LOG_NEXT_PAGE)
         self._next_button.clicked.connect(self._on_next_page)
@@ -188,7 +198,7 @@ class AuditLogScreen(RefreshOnChangeMixin, QWidget):
         for column, (value, make_item) in enumerate(zip(values, makers)):
             item = make_item(value)
             if entry["severity"] == "critical":
-                item = mark_as_danger(item)
+                item = mark_as_stale(mark_as_danger(item))
             self._table.setItem(row, column, item)
 
     def _on_prev_page(self) -> None:

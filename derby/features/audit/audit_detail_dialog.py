@@ -53,6 +53,8 @@ class AuditDetailDialog(QDialog):
         layout.addWidget(details_view)
 
         close_button = QPushButton(ar.GENERIC_OK)
+
+        close_button.setProperty("variant", "primary")
         close_button.clicked.connect(self.accept)
         layout.addWidget(close_button)
 

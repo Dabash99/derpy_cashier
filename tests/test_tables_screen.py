@@ -1,12 +1,15 @@
 """Drives the real TablesScreen and MoveOrderDialog widgets."""
 from __future__ import annotations
 
+from PySide2.QtCore import Qt
+from PySide2.QtTest import QTest
 from PySide2.QtWidgets import QPushButton
 
 from derby.core.db import categories_repo, orders_repo, products_repo, tables_repo, users_repo
 from derby.core.i18n import ar
 from derby.features.pos import orders_service
 from derby.features.tables.move_order_dialog import MoveOrderDialog
+from derby.features.tables.table_card import TakeawayCard
 from derby.features.tables.tables_screen import TablesScreen
 
 
@@ -23,8 +26,9 @@ def test_clicking_a_free_table_does_not_create_an_order(qapp, db_conn):
     screen.table_selected.connect(lambda table_id: selected_table_ids.append(table_id))
     screen.reload()
 
+    # A free table card is clickable as a whole (Figma TableCard).
     card = screen._tables_grid.itemAt(0).widget()
-    card.findChildren(QPushButton)[0].click()
+    QTest.mouseClick(card, Qt.LeftButton)
 
     assert selected_table_ids == [table["id"]]
     assert orders_repo.get_open_order_for_table(db_conn, table["id"]) is None
@@ -104,4 +108,7 @@ def test_takeaway_badge_text_includes_total(qapp, db_conn):
 
     screen = TablesScreen(db_conn, owner)
     screen.reload()
-    assert screen._takeaway_layout.count() == 1
+    # Short last rows are padded with empty placeholder cells (equal columns).
+    grid = screen._takeaway_grid
+    cards = [grid.itemAt(i).widget() for i in range(grid.count())]
+    assert len([w for w in cards if isinstance(w, TakeawayCard)]) == 1

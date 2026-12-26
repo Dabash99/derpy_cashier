@@ -99,6 +99,8 @@ class InvoiceDialog(QDialog):
                 layout.addWidget(QLabel("{0}: {1}".format(ar.INVOICE_CASHIER_LABEL, cashier["name"])))
 
         close_button = QPushButton(ar.GENERIC_OK)
+
+        close_button.setProperty("variant", "primary")
         close_button.clicked.connect(self.accept)
         layout.addWidget(close_button)
 

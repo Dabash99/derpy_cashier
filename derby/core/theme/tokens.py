@@ -4,8 +4,9 @@ app. derby/core/theme/stylesheet.py is the only consumer that turns these
 into QSS; nothing else should hardcode a hex color or a pixel value that
 belongs here.
 
-The brand palette itself is fixed -- see docs/BRAND.md. These are not
-"improve the colors" numbers; they are decisions.
+Values mirror the Figma file "YK" (Foundations: Brand -> Alias -> Mapped,
+Light only). The Figma variable name is noted next to each new token so a
+future design sync is a straight lookup. docs/BRAND.md follows this file.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ AMBER_100 = "#F5D18A"
 # ---------------------------------------------------------------------------
 
 # Surfaces
-BACKGROUND = CREAM
+BACKGROUND = "#EFEBE5"   # Figma surface-secondary: the app/page background (cream is only hover)
 SURFACE = WHITE
 SURFACE_BORDER = BLACK_100
 SIDEBAR_BACKGROUND = JET_BLACK
@@ -71,7 +72,7 @@ GHOST_TEXT = TEXT_PRIMARY
 # must never be conveyed by color alone -- every usage pairs this with an
 # icon or label text, not color by itself.
 DANGER = "#B3261E"
-DANGER_PRESSED = "#8C1D17"
+DANGER_PRESSED = "#6B1712"
 DANGER_TINT = "#F6D4D1"  # light background for a flashing "alarm" card -- paired with DANGER text/border, never color alone
 SUCCESS = "#1E6F46"
 WARNING = AMBER_900
@@ -81,6 +82,40 @@ DISABLED_FILL = BLACK_100
 DISABLED_TEXT = BLACK_300
 
 # ---------------------------------------------------------------------------
+# Figma "Mapped" variables not covered above (names are the Figma ones).
+# ---------------------------------------------------------------------------
+
+SURFACE_PAGE = CREAM                 # surface-page (hover fills)
+SURFACE_SECONDARY = BACKGROUND      # surface-secondary / border-subtle
+SURFACE_ACTION_LIGHT = "#FAE8C4"     # surface-action-light
+SURFACE_SUCCESS = "#E7F6EE"          # surface-success
+SURFACE_ERROR = "#F1D3D2"            # surface-error
+SURFACE_WARNING = AMBER_100          # surface-warning
+SURFACE_DANGER = DANGER              # surface-danger
+SURFACE_DANGER_PRESSED = "#6B1712"   # surface-danger-pressed
+BORDER_SUBTLE = SURFACE_SECONDARY    # border-subtle
+BORDER_PRIMARY = BLACK_100           # border-primary
+BORDER_SECONDARY = "#D9D7D4"         # border-secondary / border-disabled
+BORDER_INVERSE = BLACK_500           # border-inverse
+BORDER_SUCCESS = SUCCESS             # border-success
+BORDER_ERROR = DANGER                 # border-error
+BORDER_FOCUS = AMBER_500             # border-focus / border-action
+TEXT_TERTIARY = BLACK_300            # text-tertiary / text-disabled
+TEXT_ACTION = AMBER_900              # text-action / text-warning
+TEXT_SUCCESS = SUCCESS               # text-success
+TEXT_ERROR = DANGER                  # text-error
+TEXT_ON_DANGER = WHITE               # text-on-danger
+ICON_DEFAULT = "#161616"             # Icon/icon-default (Figma raw style)
+ICON_PRIMARY = BLACK_900
+ICON_SECONDARY = BLACK_500
+ICON_TERTIARY = BLACK_300
+ICON_ON_INVERSE = CREAM
+ICON_ON_INVERSE_MUTED = BLACK_100
+ICON_ACTION = AMBER_900
+ICON_SUCCESS = SUCCESS
+ICON_ERROR = DANGER
+
+# ---------------------------------------------------------------------------
 # Spacing scale (px)
 # ---------------------------------------------------------------------------
 
@@ -88,8 +123,12 @@ SPACE_1 = 4
 SPACE_2 = 8
 SPACE_3 = 12
 SPACE_4 = 16
+SPACE_5 = 20
 SPACE_6 = 24
 SPACE_8 = 32
+SPACE_10 = 40
+SPACE_12 = 48
+SPACE_16 = 64
 
 # ---------------------------------------------------------------------------
 # Radius scale (px)
@@ -98,6 +137,7 @@ SPACE_8 = 32
 RADIUS_SM = 4
 RADIUS_MD = 8
 RADIUS_LG = 12
+RADIUS_XL = 16
 RADIUS_PILL = 999
 
 # ---------------------------------------------------------------------------
@@ -109,19 +149,53 @@ RADIUS_PILL = 999
 CONTROL_HEIGHT_PRIMARY = 48   # primary call-to-action buttons (e.g. "دفع", login)
 CONTROL_HEIGHT_DEFAULT = 40   # ordinary buttons -- same height as inputs
 CONTROL_HEIGHT_INPUT = 40     # text inputs, combo boxes, spin boxes
+EMPTY_PLATE = 48              # Figma EmptyState icon plate
+MENU_SEARCH_WIDTH = 320       # Figma 05 Menu search field
+CHIP_STRIP_HEIGHT = 40        # menu categories strip (chips row)
+MENU_CATEGORIES_WIDTH = 240   # Figma card is 240; the extra room fits the existing category controls
+FIELD_WIDTH = 280             # Figma Input/Select width in filter rows
 CONTROL_HEIGHT_ROW = 44       # list/table rows
 
 # ---------------------------------------------------------------------------
 # Typography
 # ---------------------------------------------------------------------------
 
-FONT_SIZE_BODY = 15
-FONT_SIZE_SMALL = 13
-FONT_SIZE_SUBTITLE = 16
-FONT_SIZE_TITLE = 20
-FONT_SIZE_DISPLAY = 28        # big numeric displays: totals, prices, timers
+FONT_SIZE_CAPTION = 12        # Caption-1
+FONT_SIZE_BODY = 15           # Body-2 / Label-2
+FONT_SIZE_SMALL = 13          # Body-3 / Label-3
+FONT_SIZE_SUBTITLE = 16       # Body-1 / Label-1
+FONT_SIZE_TITLE = 20          # Title-2
+FONT_SIZE_TITLE_LARGE = 24    # Title-1
+FONT_SIZE_DISPLAY = 28        # Display-1: totals, prices, timers
+FONT_SIZE_DISPLAY_CARD = 36   # big total / timer on Table & PS cards
+
+# Figma line heights (px) for the sizes that use a fixed one; the rest are 1.6x.
+LINE_HEIGHT_RATIO = 1.6
+LINE_HEIGHT_TITLE_1 = 32
+LINE_HEIGHT_TITLE_2 = 28
+LINE_HEIGHT_DISPLAY_1 = 36
 
 FONT_WEIGHT_REGULAR = 400
 FONT_WEIGHT_MEDIUM = 500
 FONT_WEIGHT_SEMIBOLD = 600
 FONT_WEIGHT_BOLD = 700
+
+# ---------------------------------------------------------------------------
+# Component sizes taken from Figma (outer size, border included)
+# ---------------------------------------------------------------------------
+
+KEYPAD_KEY_WIDTH = 96
+KEYPAD_KEY_HEIGHT = 48
+
+SIDEBAR_WIDTH = 240
+SIDEBAR_PADDING_X = 12
+SIDEBAR_PADDING_Y = 24
+SIDEBAR_ITEM_HEIGHT = 44
+SIDEBAR_ITEM_GAP = 0
+ICON_SIZE = 24
+
+# Chips and price pills are 32px high. Qt draws a rounded box wrongly when
+# border-radius exceeds half the height (the 999 "full" radius from Figma
+# turns into square corners), so QSS uses half the height instead.
+CHIP_HEIGHT = 32
+RADIUS_CHIP = CHIP_HEIGHT // 2

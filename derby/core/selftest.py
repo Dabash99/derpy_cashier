@@ -79,9 +79,6 @@ def run_selftest() -> _Results:
         assert info.family() == fonts.CAIRO_FAMILY
         metrics = QFontMetrics(QFont(fonts.CAIRO_FAMILY, 15))
         assert metrics.horizontalAdvance("ديربي") > 0
-        # Montserrat is allowed to be absent (see fonts.py); only assert
-        # it does not crash either way.
-        _ = fonts.montserrat_available()
 
     def check_brand_assets_present():
         from derby.core.utils.resource_path import resource_path

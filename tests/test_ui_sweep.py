@@ -144,6 +144,13 @@ def _check_text_and_rtl(mw):
         full_area = max(1, full_rect.width() * full_rect.height())
         if visible_area / full_area < 0.8:
             continue
+        # Scrolled out of a scroll area that ends above the window edge
+        # (settings tabs have a sticky save bar below their scroll area):
+        # the widget's rect is still inside the window but it is clipped
+        # away, so its visible region is empty.
+        clipped_bounds = widget.visibleRegion().boundingRect()
+        if clipped_bounds.width() * clipped_bounds.height() / full_area < 0.8:
+            continue
         cropped = full_image.copy(widget_rect)
         assert _has_ink(cropped), "invisible text (no ink pixels at all): {0!r} on {1}".format(
             text, type(widget.parent()).__name__
@@ -281,7 +288,11 @@ def test_rtl_sidebar_is_right_of_content_at_both_sizes(qapp, db_conn, tmp_path):
         mw.resize(*size)
         mw.show()
         qapp.processEvents()
-        assert mw._sidebar.x() > mw._content_stack.x(), "sidebar must be to the right of the content area"
+        # The sidebar now sits inside a column (brand block + nav), so compare
+        # window coordinates rather than each widget's x() within its parent.
+        sidebar_x = mw._sidebar.mapTo(mw, mw._sidebar.rect().topLeft()).x()
+        content_x = mw._content_stack.mapTo(mw, mw._content_stack.rect().topLeft()).x()
+        assert sidebar_x > content_x, "sidebar must be to the right of the content area"
         mw.close()
 
 

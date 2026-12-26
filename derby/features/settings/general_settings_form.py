@@ -4,25 +4,29 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from PySide2.QtCore import Signal
+from PySide2.QtCore import Qt, Signal
 from PySide2.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from derby.core import audit_service
+from derby.core.components.field import LabeledField
 from derby.core.db import settings_repo
 from derby.core.events import bus
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.features.playstation import ps_alarm_catalog, ps_alarm_sound
 
 _CLOSE_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -53,66 +57,50 @@ class GeneralSettingsForm(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        outer = QVBoxLayout(self)
-        form = QFormLayout()
-        outer.addLayout(form)
+        # Figma 17 Settings / General: two white 20px-padded cards (the
+        # general fields; "التنبيه والقفل"), then a full-width save button.
+        # Every control of the alert card is backed by an existing settings
+        # key (ps_prewarn_minutes, ps_alarm_repeat_seconds, ps_alarm_sound,
+        # ps_alarm_volume, auto_lock_minutes), so nothing is hidden.
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(tokens.SPACE_3)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page.addWidget(scroll, 1)
+        content = QWidget()
+        content.setProperty("variant", "plain")
+        scroll.setWidget(content)
+        outer = QVBoxLayout(content)
+        outer.setContentsMargins(0, tokens.SPACE_4, tokens.SPACE_2, tokens.SPACE_4)
+        outer.setSpacing(tokens.SPACE_4)
+        self._loading = False
+
+        general_card, general_layout = self._make_card()
+        general_layout.addWidget(self._card_heading(ar.SETTINGS_GENERAL_CARD_TITLE, ar.SETTINGS_GENERAL_CARD_DESC))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(tokens.SPACE_3)
+        grid.setVerticalSpacing(tokens.SPACE_3)
+        grid.setColumnStretch(2, 1)  # fields keep FIELD_WIDTH; the spare room stays empty
 
         self._cafe_name_input = QLineEdit()
-        form.addRow(ar.SETTINGS_CAFE_NAME_LABEL, self._cafe_name_input)
-
+        grid.addWidget(LabeledField(ar.SETTINGS_CAFE_NAME_LABEL, self._cafe_name_input), 0, 0)
         self._close_time_input = QLineEdit()
         self._close_time_input.setPlaceholderText("23:59")
-        form.addRow(ar.SETTINGS_CLOSE_TIME_LABEL, self._close_time_input)
-
+        grid.addWidget(LabeledField(ar.SETTINGS_CLOSE_TIME_LABEL, self._close_time_input), 0, 1)
         self._ps_min_minutes_input = QSpinBox()
         self._ps_min_minutes_input.setRange(1, 180)
-        form.addRow(ar.SETTINGS_PS_MIN_MINUTES_LABEL, self._ps_min_minutes_input)
-
+        grid.addWidget(LabeledField(ar.SETTINGS_PS_MIN_MINUTES_LABEL, self._ps_min_minutes_input), 1, 0)
         self._rounding_step_input = QSpinBox()
         self._rounding_step_input.setRange(1, 100)
-        form.addRow(ar.SETTINGS_ROUNDING_STEP_LABEL, self._rounding_step_input)
+        grid.addWidget(LabeledField(ar.SETTINGS_ROUNDING_STEP_LABEL, self._rounding_step_input), 1, 1)
+        general_layout.addLayout(grid)
 
         self._ps_alarm_sound_checkbox = QCheckBox(ar.SETTINGS_PS_ALARM_SOUND_LABEL)
-        form.addRow("", self._ps_alarm_sound_checkbox)
-
-        self._ps_prewarn_minutes_input = QSpinBox()
-        self._ps_prewarn_minutes_input.setRange(0, 60)
-        form.addRow(ar.SETTINGS_PS_PREWARN_MINUTES_LABEL, self._ps_prewarn_minutes_input)
-
-        self._ps_alarm_repeat_seconds_input = QSpinBox()
-        self._ps_alarm_repeat_seconds_input.setRange(3, 120)
-        form.addRow(ar.SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL, self._ps_alarm_repeat_seconds_input)
-
-        self._selected_sound_key = None
-        self._ps_alarm_sound_combo = QComboBox()
-        self._ps_alarm_sound_combo.currentIndexChanged.connect(self._on_sound_combo_changed)
-        form.addRow(ar.SETTINGS_PS_ALARM_SOUND_FILE_LABEL, self._ps_alarm_sound_combo)
-
-        self._ps_alarm_volume_input = QSpinBox()
-        self._ps_alarm_volume_input.setRange(0, 100)
-        form.addRow(ar.SETTINGS_PS_ALARM_VOLUME_LABEL, self._ps_alarm_volume_input)
-
-        sound_buttons_row = QHBoxLayout()
-        test_sound_button = QPushButton(ar.SETTINGS_PS_ALARM_TEST_SOUND_BUTTON)
-        test_sound_button.clicked.connect(self._on_test_sound)
-        sound_buttons_row.addWidget(test_sound_button)
-        stop_sound_button = QPushButton(ar.SETTINGS_PS_ALARM_STOP_SOUND_BUTTON)
-        stop_sound_button.clicked.connect(self._on_stop_sound)
-        sound_buttons_row.addWidget(stop_sound_button)
-        form.addRow("", sound_buttons_row)
-
-        volume_hint_label = QLabel(ar.SETTINGS_PS_ALARM_VOLUME_HINT)
-        volume_hint_label.setWordWrap(True)
-        form.addRow("", volume_hint_label)
-
-        # whatsapp_number and the backup folders moved to the dedicated
-        # "النسخ الاحتياطي والإقفال" tab (Phase 7), which has richer
-        # validation (Egyptian-number hint, same-drive warning, folder
-        # test buttons) -- editing them in two places would be confusing.
-
-        self._auto_lock_input = QSpinBox()
-        self._auto_lock_input.setRange(1, 120)
-        form.addRow(ar.SETTINGS_AUTO_LOCK_LABEL, self._auto_lock_input)
+        general_layout.addWidget(self._ps_alarm_sound_checkbox)
+        general_layout.addWidget(self._hint(ar.SETTINGS_PS_ALARM_SOUND_HINT))
 
         # Applied immediately on toggle (and saved right away, not only
         # on "حفظ") -- it is a display preference, not business data, so
@@ -120,18 +108,142 @@ class GeneralSettingsForm(QWidget):
         self._fullscreen_checkbox = QCheckBox(ar.SETTINGS_FULLSCREEN_LABEL)
         self._fullscreen_checkbox.setToolTip(ar.SETTINGS_FULLSCREEN_HINT)
         self._fullscreen_checkbox.toggled.connect(self._on_fullscreen_toggled)
-        form.addRow("", self._fullscreen_checkbox)
+        general_layout.addWidget(self._fullscreen_checkbox)
+        general_layout.addWidget(self._hint(ar.SETTINGS_FULLSCREEN_HINT))
+        outer.addWidget(general_card)
+
+        alerts_card, alerts_layout = self._make_card()
+        alerts_layout.addWidget(self._card_heading(ar.SETTINGS_ALERTS_LOCK_TITLE, ar.SETTINGS_ALERTS_LOCK_DESC))
+
+        timing_row = QHBoxLayout()
+        timing_row.setSpacing(tokens.SPACE_3)
+        self._ps_prewarn_minutes_input = QSpinBox()
+        self._ps_prewarn_minutes_input.setRange(0, 60)
+        timing_row.addWidget(LabeledField(ar.SETTINGS_PS_PREWARN_MINUTES_LABEL, self._ps_prewarn_minutes_input))
+        self._ps_alarm_repeat_seconds_input = QSpinBox()
+        self._ps_alarm_repeat_seconds_input.setRange(3, 120)
+        timing_row.addWidget(LabeledField(ar.SETTINGS_PS_ALARM_REPEAT_SECONDS_LABEL, self._ps_alarm_repeat_seconds_input))
+        timing_row.addStretch(1)
+        alerts_layout.addLayout(timing_row)
+
+        sound_row = QHBoxLayout()
+        sound_row.setSpacing(tokens.SPACE_3)
+        self._selected_sound_key = None
+        self._ps_alarm_sound_combo = QComboBox()
+        self._ps_alarm_sound_combo.currentIndexChanged.connect(self._on_sound_combo_changed)
+        sound_row.addWidget(LabeledField(ar.SETTINGS_PS_ALARM_SOUND_FILE_LABEL, self._ps_alarm_sound_combo, width=tokens.FIELD_WIDTH * 2 + tokens.SPACE_3))
+        stop_sound_button = QPushButton(ar.SETTINGS_PS_ALARM_STOP_SOUND_BUTTON)
+        stop_sound_button.clicked.connect(self._on_stop_sound)
+        sound_row.addWidget(stop_sound_button, 0, Qt.AlignBottom)
+        test_sound_button = QPushButton(ar.SETTINGS_PS_ALARM_TEST_SOUND_BUTTON)
+        test_sound_button.setProperty("variant", "secondary")
+        test_sound_button.clicked.connect(self._on_test_sound)
+        sound_row.addWidget(test_sound_button, 0, Qt.AlignBottom)
+        sound_row.addStretch(1)
+        alerts_layout.addLayout(sound_row)
+
+        lock_row = QHBoxLayout()
+        lock_row.setSpacing(tokens.SPACE_3)
+        self._ps_alarm_volume_input = QSpinBox()
+        self._ps_alarm_volume_input.setRange(0, 100)
+        lock_row.addWidget(LabeledField(ar.SETTINGS_PS_ALARM_VOLUME_LABEL, self._ps_alarm_volume_input))
+        self._auto_lock_input = QSpinBox()
+        self._auto_lock_input.setRange(1, 120)
+        lock_row.addWidget(LabeledField(ar.SETTINGS_AUTO_LOCK_LABEL, self._auto_lock_input))
+        lock_row.addStretch(1)
+        alerts_layout.addLayout(lock_row)
+
+        volume_hint_label = QLabel(ar.SETTINGS_PS_ALARM_VOLUME_HINT)
+        volume_hint_label.setProperty("role", "bodySecondary")
+        volume_hint_label.setWordWrap(True)
+        alerts_layout.addWidget(volume_hint_label)
+        outer.addWidget(alerts_card)
+
+        # whatsapp_number and the backup folders moved to the dedicated
+        # "النسخ الاحتياطي والإقفال" tab (Phase 7), which has richer
+        # validation (Egyptian-number hint, same-drive warning, folder
+        # test buttons) -- editing them in two places would be confusing.
+
+        outer.addStretch(1)
 
         self._error_label = QLabel("")
         self._error_label.setProperty("role", "error")
         self._error_label.setWordWrap(True)
-        outer.addWidget(self._error_label)
+        page.addWidget(self._error_label)
 
-        save_button = QPushButton(ar.SETTINGS_SAVE_BUTTON)
-        save_button.clicked.connect(self._on_save)
-        outer.addWidget(save_button)
+        # Sticky bar: both buttons are live only while something changed.
+        # Saving still goes through the same _on_save as before; "تراجع"
+        # just re-reads the saved values (reload()).
+        bar = QHBoxLayout()
+        bar.setSpacing(tokens.SPACE_3)
+        self._save_button = QPushButton(ar.SETTINGS_SAVE_BUTTON)
+        self._save_button.setProperty("variant", "primary")
+        self._save_button.clicked.connect(self._on_save)
+        bar.addWidget(self._save_button)
+        self._revert_button = QPushButton(ar.SETTINGS_REVERT_BUTTON)
+        self._revert_button.clicked.connect(self.reload)
+        bar.addWidget(self._revert_button)
+        bar.addStretch(1)
+        page.addLayout(bar)
+        self._connect_dirty_tracking()
+
+    def _card_heading(self, title: str, description: str) -> QWidget:
+        host = QWidget()
+        host.setProperty("variant", "plain")
+        column = QVBoxLayout(host)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        title_label = QLabel(title)
+        title_label.setProperty("role", "blockTitle")
+        column.addWidget(title_label)
+        column.addWidget(self._hint(description))
+        return host
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setProperty("role", "captionMuted")
+        label.setWordWrap(True)
+        return label
+
+    def _connect_dirty_tracking(self) -> None:
+        for edit in (self._cafe_name_input, self._close_time_input):
+            edit.textChanged.connect(self._mark_dirty)
+        for spin in (
+            self._ps_min_minutes_input, self._rounding_step_input, self._ps_prewarn_minutes_input,
+            self._ps_alarm_repeat_seconds_input, self._ps_alarm_volume_input, self._auto_lock_input,
+        ):
+            spin.valueChanged.connect(self._mark_dirty)
+        self._ps_alarm_sound_checkbox.toggled.connect(self._mark_dirty)
+        self._ps_alarm_sound_combo.currentIndexChanged.connect(self._mark_dirty)
+        self._set_dirty(False)
+
+    def _mark_dirty(self, *_args) -> None:
+        if not self._loading:
+            self._set_dirty(True)
+
+    def _set_dirty(self, dirty: bool) -> None:
+        self._save_button.setEnabled(dirty)
+        self._revert_button.setEnabled(dirty)
+
+    @staticmethod
+    def _make_card():
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
+        card_layout.setSpacing(tokens.SPACE_3)
+        return card, card_layout
 
     def reload(self) -> None:
+        self._loading = True
+        try:
+            self._reload_values()
+        finally:
+            self._loading = False
+        self._set_dirty(False)
+
+    def _reload_values(self) -> None:
         values = settings_repo.get_all(self._conn)
         self._cafe_name_input.setText(values["cafe_name"])
         self._close_time_input.setText(values["business_close_time"])
@@ -233,4 +345,5 @@ class GeneralSettingsForm(QWidget):
                 bus.notify()
 
         self._error_label.setText("")
+        self._set_dirty(False)
         self.saved.emit()

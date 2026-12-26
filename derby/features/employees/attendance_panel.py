@@ -21,6 +21,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import employees_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.table_style import centered_item, configure_table
 from derby.core.utils.time_utils import parse_utc_iso, to_cairo, utc_now
 from derby.features.auth import permissions
@@ -45,6 +46,8 @@ class AttendancePanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
         picker_row = QHBoxLayout()
         picker_row.addWidget(QLabel(ar.ATTENDANCE_SELECT_EMPLOYEE_LABEL))

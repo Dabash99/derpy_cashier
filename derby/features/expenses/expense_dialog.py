@@ -106,6 +106,7 @@ class ExpenseDialog(QDialog):
             layout.addWidget(void_only_button)
         else:
             save_button = QPushButton(ar.EXPENSE_SAVE_BUTTON)
+            save_button.setProperty("variant", "primary")
             save_button.clicked.connect(self._on_add)
             layout.addWidget(save_button)
 

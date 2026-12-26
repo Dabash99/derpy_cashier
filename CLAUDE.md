@@ -58,12 +58,12 @@ This file covers engineering rules and conventions.
    The Cairo font is bundled under `assets/fonts/` and loaded with
    `QFontDatabase` — never fetched at runtime. `Qt.AA_EnableHighDpiScaling`
    is set before `QApplication` is constructed. All Arabic strings live in
-   `derby/core/i18n/ar.py`. Latin brand text, numbers, and big numeric
-   displays (totals/prices/timers) use Montserrat (static weights, also
-   loaded via `QFontDatabase`, with graceful fallback to Cairo/the Qt
-   default if the files are absent — see `derby/core/theme/fonts.py`).
-   See [docs/BRAND.md](docs/BRAND.md) for the fixed color palette and
-   logo rules; `derby/core/theme/tokens.py` is the source of truth for
+   `derby/core/i18n/ar.py`. Cairo is the only typeface (Regular, Medium,
+   SemiBold, Bold static files) for Arabic text and for numbers/totals/
+   timers, which are always Western digits (`1,250 ج.م`) — see
+   `derby/core/theme/fonts.py`. The look follows the Figma file "YK"
+   (light theme only); see [docs/BRAND.md](docs/BRAND.md) for the palette
+   and logo rules; `derby/core/theme/tokens.py` is the source of truth for
    the spacing/radius/font/control-height scale that `stylesheet.py`
    consumes.
 6. **Keep it simple.** Small files, clear names, comments that explain
@@ -130,7 +130,7 @@ This file covers engineering rules and conventions.
       menu/ pos/ tables/ playstation/ expenses/ reports/ closing/ supplies/
       dashboard/           إحصائيات اليوم (daily stats, separate from reports/)
   assets/
-    fonts/               Cairo + Montserrat (static weights) + OFL license
+    fonts/               Cairo (static weights) + OFL license
     logo/                original source logo (SVG + PNG) — never edited
     brand/               generated PNGs (logo variants, icon set) — only
                          regenerated via tools/render_assets.py

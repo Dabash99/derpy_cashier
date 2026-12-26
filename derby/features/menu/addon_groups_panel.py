@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
+from PySide2.QtCore import Qt
 from PySide2.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -28,8 +29,10 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import addons_repo, recipes_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import format_egp
 from derby.features.inventory.recipe_editor_dialog import RecipeEditorDialog
 from derby.features.menu import menu_service
@@ -48,139 +51,156 @@ class AddonGroupsPanel(QWidget):
         self._build_ui()
         self.reload()
 
+    def _make_form_card(self):
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_3)
+        return card, layout
+
     def _build_ui(self) -> None:
-        outer = QHBoxLayout(self)
+        # Two columns (add-ons | groups). Each: heading, a list of a sensible
+        # height, then a white form card (24px padding) with labelled fields
+        # and one row of equal buttons plus a small danger "delete".
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page.addWidget(scroll_area)
+        content = QWidget()
+        content.setProperty("variant", "plain")
+        scroll_area.setWidget(content)
+        outer = QHBoxLayout(content)
+        outer.setContentsMargins(0, tokens.SPACE_4, 0, tokens.SPACE_6)
+        outer.setSpacing(tokens.SPACE_4)
 
         addons_column = QVBoxLayout()
-        addons_column.addWidget(QLabel(ar.MENU_ADDON_GROUP_NAME_LABEL))
+        addons_column.setSpacing(tokens.SPACE_3)
+        addons_title = QLabel(ar.MENU_ADDON_GROUP_NAME_LABEL)
+        addons_title.setProperty("role", "blockTitle")
+        addons_column.addWidget(addons_title)
         self._addons_list = QListWidget()
-        addons_column.addWidget(self._addons_list, 1)
+        self._addons_list.setMinimumHeight(tokens.CONTROL_HEIGHT_ROW * 4)
+        self._addons_list.setMaximumHeight(tokens.CONTROL_HEIGHT_ROW * 6)
+        addons_column.addWidget(self._addons_list)
 
-        # See the matching comment in categories_panel.py -- these action
-        # rows (now six deep per column with المحذوفة support) can need
-        # more height than a short window leaves, which would otherwise
-        # squeeze a plain QVBoxLayout's QSS-styled rows into overlapping.
-        addons_controls_scroll = QScrollArea()
-        addons_controls_scroll.setWidgetResizable(True)
-        addons_controls_scroll.setFrameShape(QFrame.NoFrame)
-        addons_controls_host = QWidget()
-        addons_column_controls = QVBoxLayout(addons_controls_host)
-        addons_controls_scroll.setWidget(addons_controls_host)
-        addons_column.addWidget(addons_controls_scroll)
-
+        addons_card, addons_form = self._make_form_card()
         addon_add_row = QHBoxLayout()
+        addon_add_row.setSpacing(tokens.SPACE_3)
         self._addon_name_input = QLineEdit()
         self._addon_name_input.setPlaceholderText(ar.MENU_ADDON_NAME_LABEL)
-        addon_add_row.addWidget(self._addon_name_input)
+        addon_add_row.addWidget(LabeledField(ar.MENU_ADDON_NAME_LABEL, self._addon_name_input, width=0), 2)
         self._addon_price_input = QLineEdit()
         self._addon_price_input.setPlaceholderText(ar.MENU_ADDON_PRICE_LABEL)
-        addon_add_row.addWidget(self._addon_price_input)
+        addon_add_row.addWidget(LabeledField(ar.MENU_ADDON_PRICE_LABEL, self._addon_price_input, width=0), 1)
+        addons_form.addLayout(addon_add_row)
         self._add_addon_button = QPushButton(ar.MENU_ADDON_ADD_BUTTON)
+        self._add_addon_button.setProperty("variant", "primary")
         self._add_addon_button.clicked.connect(self._on_add_addon)
-        addon_add_row.addWidget(self._add_addon_button)
-        addons_column_controls.addLayout(addon_add_row)
 
+        addon_buttons = QHBoxLayout()
+        addon_buttons.setSpacing(tokens.SPACE_3)
+        addon_buttons.addWidget(self._add_addon_button, 1)
         self._toggle_addon_button = QPushButton(ar.MENU_ADDON_GROUP_DEACTIVATE_BUTTON)
         self._toggle_addon_button.clicked.connect(self._on_toggle_addon_active)
-        addons_column_controls.addWidget(self._toggle_addon_button)
-
+        addon_buttons.addWidget(self._toggle_addon_button, 1)
         self._addon_recipe_button = QPushButton(ar.RECIPE_BUTTON)
         self._addon_recipe_button.clicked.connect(self._on_edit_addon_recipe)
-        addons_column_controls.addWidget(self._addon_recipe_button)
-
-        addon_delete_row = QHBoxLayout()
+        addon_buttons.addWidget(self._addon_recipe_button, 1)
         self._delete_addon_button = QPushButton(ar.MENU_DELETE_BUTTON)
         self._delete_addon_button.setProperty("danger", "true")
         self._delete_addon_button.clicked.connect(self._on_delete_addon)
-        addon_delete_row.addWidget(self._delete_addon_button)
+        addon_buttons.addWidget(self._delete_addon_button)
         self._restore_addon_button = QPushButton(ar.MENU_RESTORE_BUTTON)
         self._restore_addon_button.clicked.connect(self._on_restore_addon)
-        addon_delete_row.addWidget(self._restore_addon_button)
+        addon_buttons.addWidget(self._restore_addon_button, 1)
         self._permanent_delete_addon_button = QPushButton(ar.MENU_PERMANENT_DELETE_BUTTON)
         self._permanent_delete_addon_button.setProperty("danger", "true")
         self._permanent_delete_addon_button.clicked.connect(self._on_permanent_delete_addon)
-        addon_delete_row.addWidget(self._permanent_delete_addon_button)
-        addons_column_controls.addLayout(addon_delete_row)
+        addon_buttons.addWidget(self._permanent_delete_addon_button)
+        addons_form.addLayout(addon_buttons)
+        addons_column.addWidget(addons_card)
+        addons_column.addStretch(1)
 
         self._addon_editing_actions = [
             self._add_addon_button, self._toggle_addon_button, self._addon_recipe_button, self._delete_addon_button,
         ]
         self._addon_archived_actions = [self._restore_addon_button, self._permanent_delete_addon_button]
 
-        outer.addLayout(addons_column, 2)
+        outer.addLayout(addons_column, 1)
 
         groups_column = QVBoxLayout()
+        groups_column.setSpacing(tokens.SPACE_3)
         groups_title = QLabel(ar.MENU_ADDON_GROUPS_TITLE)
-        groups_title.setProperty("role", "title")
+        groups_title.setProperty("role", "blockTitle")
         groups_column.addWidget(groups_title)
 
         self._groups_list = QListWidget()
+        self._groups_list.setMinimumHeight(tokens.CONTROL_HEIGHT_ROW * 4)
+        self._groups_list.setMaximumHeight(tokens.CONTROL_HEIGHT_ROW * 6)
         self._groups_list.currentItemChanged.connect(self._on_group_selected)
-        groups_column.addWidget(self._groups_list, 1)
+        groups_column.addWidget(self._groups_list)
 
-        # See the matching comment on addons_column above.
-        groups_controls_scroll = QScrollArea()
-        groups_controls_scroll.setWidgetResizable(True)
-        groups_controls_scroll.setFrameShape(QFrame.NoFrame)
-        groups_controls_host = QWidget()
-        groups_column_controls = QVBoxLayout(groups_controls_host)
-        groups_controls_scroll.setWidget(groups_controls_host)
-        groups_column.addWidget(groups_controls_scroll)
+        groups_card, groups_form = self._make_form_card()
 
         self._message_label = QLabel("")
         self._message_label.setProperty("role", "error")
         self._message_label.setWordWrap(True)
-        groups_column_controls.addWidget(self._message_label)
+        groups_form.addWidget(self._message_label)
 
         self._show_archived_checkbox = QCheckBox(ar.MENU_SHOW_ARCHIVED_CHECKBOX)
         self._show_archived_checkbox.toggled.connect(self._on_show_archived_toggled)
-        groups_column_controls.addWidget(self._show_archived_checkbox)
+        groups_form.addWidget(self._show_archived_checkbox)
 
         self._group_name_input = QLineEdit()
         self._group_name_input.setPlaceholderText(ar.MENU_ADDON_GROUP_NAME_LABEL)
-        groups_column_controls.addWidget(self._group_name_input)
+        groups_form.addWidget(LabeledField(ar.MENU_ADDON_GROUP_NAME_LABEL, self._group_name_input, width=0))
 
         min_max_row = QHBoxLayout()
-        min_max_row.addWidget(QLabel(ar.MENU_ADDON_GROUP_MIN_SELECT_LABEL))
+        min_max_row.setSpacing(tokens.SPACE_3)
         self._min_select_input = QSpinBox()
         self._min_select_input.setRange(0, 20)
-        min_max_row.addWidget(self._min_select_input)
-        groups_column_controls.addLayout(min_max_row)
-
-        max_row = QHBoxLayout()
+        min_max_row.addWidget(LabeledField(ar.MENU_ADDON_GROUP_MIN_SELECT_LABEL, self._min_select_input, width=0), 1)
+        max_column = QVBoxLayout()
+        max_column.setSpacing(tokens.SPACE_1)
         self._max_unlimited_checkbox = QCheckBox(ar.MENU_ADDON_GROUP_MAX_SELECT_LABEL)
         self._max_unlimited_checkbox.toggled.connect(lambda checked: self._max_select_input.setDisabled(checked))
-        max_row.addWidget(self._max_unlimited_checkbox)
+        max_column.addWidget(self._max_unlimited_checkbox)
         self._max_select_input = QSpinBox()
         self._max_select_input.setRange(1, 20)
-        max_row.addWidget(self._max_select_input)
-        groups_column_controls.addLayout(max_row)
+        max_column.addWidget(self._max_select_input)
+        min_max_row.addLayout(max_column, 1)
+        groups_form.addLayout(min_max_row)
 
         group_buttons_row = QHBoxLayout()
+        group_buttons_row.setSpacing(tokens.SPACE_3)
         self._save_group_button = QPushButton(ar.MENU_ADDON_GROUP_SAVE_BUTTON)
+        self._save_group_button.setProperty("variant", "primary")
         self._save_group_button.clicked.connect(self._on_save_group)
-        group_buttons_row.addWidget(self._save_group_button)
+        group_buttons_row.addWidget(self._save_group_button, 1)
         self._add_group_button = QPushButton(ar.MENU_ADDON_GROUP_ADD_BUTTON)
         self._add_group_button.clicked.connect(self._on_add_group)
-        group_buttons_row.addWidget(self._add_group_button)
+        group_buttons_row.addWidget(self._add_group_button, 1)
         self._toggle_group_button = QPushButton(ar.MENU_ADDON_GROUP_DEACTIVATE_BUTTON)
         self._toggle_group_button.clicked.connect(self._on_toggle_group_active)
-        group_buttons_row.addWidget(self._toggle_group_button)
-        groups_column_controls.addLayout(group_buttons_row)
-
-        group_delete_row = QHBoxLayout()
+        group_buttons_row.addWidget(self._toggle_group_button, 1)
         self._delete_group_button = QPushButton(ar.MENU_DELETE_BUTTON)
         self._delete_group_button.setProperty("danger", "true")
         self._delete_group_button.clicked.connect(self._on_delete_group)
-        group_delete_row.addWidget(self._delete_group_button)
+        group_buttons_row.addWidget(self._delete_group_button)
         self._restore_group_button = QPushButton(ar.MENU_RESTORE_BUTTON)
         self._restore_group_button.clicked.connect(self._on_restore_group)
-        group_delete_row.addWidget(self._restore_group_button)
+        group_buttons_row.addWidget(self._restore_group_button, 1)
         self._permanent_delete_group_button = QPushButton(ar.MENU_PERMANENT_DELETE_BUTTON)
         self._permanent_delete_group_button.setProperty("danger", "true")
         self._permanent_delete_group_button.clicked.connect(self._on_permanent_delete_group)
-        group_delete_row.addWidget(self._permanent_delete_group_button)
-        groups_column_controls.addLayout(group_delete_row)
+        group_buttons_row.addWidget(self._permanent_delete_group_button)
+        groups_form.addLayout(group_buttons_row)
+        groups_column.addWidget(groups_card)
+        groups_column.addStretch(1)
 
         self._group_editing_actions = [
             self._group_name_input, self._min_select_input, self._max_unlimited_checkbox, self._max_select_input,

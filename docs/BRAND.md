@@ -45,6 +45,17 @@ stroke-weight per hierarchy level, and semantic (not raw hex) color
 tokens throughout the stylesheet. These match the token/contrast-test
 requirements below, so no conflicting guidance had to be resolved.
 
+## Redesign note (Figma "YK", 2026-12)
+
+The UI was re-skinned to the Figma file "YK" (light theme only). What
+changed versus the table below: the **app background is `#EFEBE5`**
+(Figma `surface-secondary`; cream `#FAF6F0` is now only the hover fill and
+the sidebar text color), cards are white with a `#B8B8BB` border and
+12/16px radii, the active sidebar text is `#9C6200`, and Montserrat was
+dropped -- **Cairo (Regular/Medium/SemiBold/Bold) is the only typeface**.
+`derby/core/theme/tokens.py` carries every Figma token; the 45/30/15/10
+ratio below is no longer a target. The logo rules are unchanged.
+
 ## Color palette (fixed)
 
 | Name | Hex | Role |
@@ -94,20 +105,16 @@ naturally produces it.
 
 ## Typography
 
-- **Arabic UI text**: Cairo (already bundled under `assets/fonts/`),
-  Regular/SemiBold/Bold weights.
-- **Latin brand wordmark, numbers, big numeric displays (totals, prices,
-  timers), and Latin headings**: Montserrat, Bold/SemiBold/Medium/Regular.
-  Static (non-variable) weights only — variable fonts are unreliable on
-  Windows 7.
-- `QFont.setFamilies` fallback chain ensures Arabic text always falls back
-  to Cairo even where Montserrat is requested first for a mixed label.
-- Montserrat TTF files are **not fetched over the network** by any
-  automated step (no network access is permitted in this app's build or
-  runtime at all). If `assets/fonts/Montserrat-*.ttf` are absent,
-  `derby/core/theme/fonts.py` degrades gracefully to Cairo/Qt's default
-  Latin font rather than failing — see that module for exactly which
-  files it looks for and where to place them by hand.
+- **Cairo only**, for Arabic text, Latin text and every number (totals,
+  prices, timers). Static weights: Regular 400, Medium 500, SemiBold 600,
+  Bold 700 (`assets/fonts/Cairo-*.ttf`; variable fonts are unreliable on
+  Windows 7).
+- Digits are always Western (`1,250 ج.م`).
+- Text styles (from the Figma file): Display-1 28/36, Title-1 24/32,
+  Title-2 20/28, Label-1/Body-1 16, Label-2/Body-2 15, Label-3/Body-3 13,
+  Caption-1 12 — all other line heights are 1.6x.
+- If `Cairo-Medium.ttf` is absent, Qt substitutes the nearest weight;
+  `fonts.missing_cairo_files()` reports it.
 
 ## Logo
 
@@ -135,9 +142,8 @@ naturally produces it.
   Shipped app code loads these PNGs via `QIcon`/`QPixmap` and never
   imports `QtSvg` at runtime — only `tools/` (a dev-time-only script) is
   allowed to use `QtSvg`.
-- `assets/fonts/` — Cairo (already present) + Montserrat static weights
-  (added by hand per the note above), with the Google Fonts OFL license
-  text alongside.
+- `assets/fonts/` — Cairo static weights, with the Google Fonts OFL
+  license text alongside.
 
 ## Design tokens
 

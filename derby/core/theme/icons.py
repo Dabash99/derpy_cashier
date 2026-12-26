@@ -9,12 +9,19 @@ from PySide2.QtGui import QIcon, QPixmap
 
 from derby.core.utils.resource_path import resource_path
 
-_ICON_VARIANTS = ("dark", "light")
+# "dark"/"light" ship for every icon; the others are rendered per icon on
+# demand by tools/render_figma_icons.py --variants (a missing PNG yields an
+# empty QIcon, never an error).
+_ICON_VARIANTS = (
+    "dark", "light", "secondary", "tertiary", "muted-on-dark", "action",
+    "amber", "on-action", "success", "error", "white",
+)
 
 
 def icon(name: str, variant: str = "dark", size: int = 24) -> QIcon:
-    """`variant` is "dark" (for use on light/cream backgrounds) or "light"
-    (cream stroke, for use on the black sidebar/header)."""
+    """`variant` is "dark" (for use on light/cream backgrounds), "light"
+    (cream stroke, for use on the black sidebar/header) or a state color
+    such as "action"/"error" -- see tools/render_figma_icons.py."""
     if variant not in _ICON_VARIANTS:
         raise ValueError("variant must be one of {0}, got {1!r}".format(_ICON_VARIANTS, variant))
     result = QIcon()

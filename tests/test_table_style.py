@@ -38,4 +38,5 @@ def test_right_item_and_centered_item_set_alignment(qapp):
     assert int(right.textAlignment()) & Qt.AlignRight
 
     centered = centered_item("10.00")
-    assert int(centered.textAlignment()) & Qt.AlignHCenter
+    # Figma TableRow: every cell starts on the reading-start (right) edge.
+    assert int(centered.textAlignment()) & Qt.AlignRight

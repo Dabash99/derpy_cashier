@@ -24,5 +24,7 @@ class ReceiptViewerDialog(QDialog):
             layout.addWidget(image_label)
 
         close_button = QPushButton(ar.GENERIC_OK)
+
+        close_button.setProperty("variant", "primary")
         close_button.clicked.connect(self.accept)
         layout.addWidget(close_button)

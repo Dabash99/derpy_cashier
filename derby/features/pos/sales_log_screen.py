@@ -21,9 +21,11 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import orders_repo, ps_devices_repo, settings_repo, tables_repo, users_repo
 from derby.core.i18n import ar
-from derby.core.theme.table_style import centered_item, configure_table, right_item
+from derby.core.theme import tokens
+from derby.core.theme.table_style import centered_item, configure_table, mark_as_stale, right_item
 from derby.core.utils.business_date import business_date as compute_business_date
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
@@ -65,34 +67,37 @@ class SalesLogScreen(RefreshOnChangeMixin, QWidget):
         return compute_business_date(utc_now(), close_time).isoformat()
 
     def _build_ui(self) -> None:
+        # Figma 10 Sales log: 24px padding, 16px between blocks, title,
+        # filter row of labelled 280px fields, table card, footer row.
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.SALES_LOG_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         filters_row = QHBoxLayout()
-        filters_row.addWidget(QLabel(ar.SALES_LOG_DATE_LABEL))
+        filters_row.setSpacing(tokens.SPACE_3)
         self._date_input = QLineEdit(self._today_business_date())
         self._date_input.setEnabled(self._can_view_all_dates)
         self._date_input.editingFinished.connect(self.reload)
-        filters_row.addWidget(self._date_input)
+        filters_row.addWidget(LabeledField(ar.SALES_LOG_DATE_LABEL, self._date_input))
 
-        filters_row.addWidget(QLabel(ar.SALES_LOG_METHOD_FILTER_LABEL))
         self._method_filter = QComboBox()
         self._method_filter.addItem(ar.SALES_LOG_FILTER_ALL, None)
         self._method_filter.addItem(ar.PAYMENT_METHOD_CASH, "cash")
         self._method_filter.addItem(ar.PAYMENT_METHOD_INSTAPAY, "instapay")
         self._method_filter.addItem(ar.PAYMENT_METHOD_CREDIT, "credit")
         self._method_filter.currentIndexChanged.connect(self.reload)
-        filters_row.addWidget(self._method_filter)
+        filters_row.addWidget(LabeledField(ar.SALES_LOG_METHOD_FILTER_LABEL, self._method_filter))
 
-        filters_row.addWidget(QLabel(ar.SALES_LOG_STATUS_FILTER_LABEL))
         self._status_filter = QComboBox()
         self._status_filter.addItem(ar.SALES_LOG_FILTER_ALL, None)
         self._status_filter.addItem(ar.SALES_LOG_STATUS_PAID, "paid")
         self._status_filter.addItem(ar.SALES_LOG_STATUS_VOID, "void")
         self._status_filter.currentIndexChanged.connect(self.reload)
-        filters_row.addWidget(self._status_filter)
+        filters_row.addWidget(LabeledField(ar.SALES_LOG_STATUS_FILTER_LABEL, self._status_filter))
+        filters_row.addStretch(1)
         layout.addLayout(filters_row)
 
         self._table = QTableWidget(0, 7)
@@ -113,21 +118,23 @@ class SalesLogScreen(RefreshOnChangeMixin, QWidget):
         configure_table(
             self._table,
             stretch_columns=(2, 5),  # table/device name, cashier name
-            fixed_widths={0: 70, 1: 70, 3: 110, 4: 90, 6: 90},
+            fixed_widths={0: 130, 1: 90, 3: 130, 4: 120, 6: 110},
         )
-        layout.addWidget(self._table)
+        layout.addWidget(self._table, 1)
 
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(tokens.SPACE_3)
         self._void_button = QPushButton(ar.SALES_LOG_VOID_BUTTON)
         self._void_button.setProperty("danger", "true")
         self._void_button.setVisible(permissions.void_paid_order(self._user["role"]))
         self._void_button.clicked.connect(self._on_void_clicked)
+        # Figma: summary at the reading-start edge, danger button at the end.
+        self._totals_label = QLabel("")
+        self._totals_label.setProperty("role", "bodySecondary")
+        actions_row.addWidget(self._totals_label)
+        actions_row.addStretch(1)
         actions_row.addWidget(self._void_button)
         layout.addLayout(actions_row)
-
-        self._totals_label = QLabel("")
-        self._totals_label.setWordWrap(True)
-        layout.addWidget(self._totals_label)
 
     def _selected_date(self) -> str:
         if self._can_view_all_dates:
@@ -178,8 +185,11 @@ class SalesLogScreen(RefreshOnChangeMixin, QWidget):
             cashier_name,
             status_text,
         ]
+        # Figma "Stale" row: action-light fill marks the credit (آجل) sales.
+        credit = _method_key(order) == "credit"
         for column, (value, make_item) in enumerate(zip(values, makers)):
-            self._table.setItem(row, column, make_item(value))
+            item = make_item(value)
+            self._table.setItem(row, column, mark_as_stale(item) if credit else item)
 
     def _update_totals(self, selected_date: str) -> None:
         all_paid = orders_repo.list_orders(self._conn, business_date=selected_date, status="paid")

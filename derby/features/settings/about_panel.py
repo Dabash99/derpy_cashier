@@ -10,11 +10,11 @@ from __future__ import annotations
 import os
 
 from PySide2.QtCore import Qt
-from PySide2.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 import derby
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import icons, tokens
 from derby.core.utils import error_log
 from derby.core.utils.paths import app_data_dir
 
@@ -23,6 +23,8 @@ class AboutPanel(QWidget):
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         layout.setAlignment(Qt.AlignTop)
         layout.setSpacing(10)
 
@@ -57,7 +59,11 @@ class AboutPanel(QWidget):
 
         open_logs_button = QPushButton(ar.SETTINGS_OPEN_LOGS_FOLDER_BUTTON)
         open_logs_button.clicked.connect(self._on_open_logs_folder)
-        layout.addWidget(open_logs_button)
+        logs_row = QHBoxLayout()
+        logs_row.addStretch(1)
+        logs_row.addWidget(open_logs_button)
+        logs_row.addStretch(1)
+        layout.addLayout(logs_row)
 
         layout.addStretch(1)
 

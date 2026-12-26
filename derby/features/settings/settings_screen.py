@@ -7,9 +7,10 @@ import sqlite3
 from pathlib import Path
 
 from PySide2.QtCore import Qt
-from PySide2.QtWidgets import QLabel, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QFrame, QLabel, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.tab_bar import configure_tab_widget
 from derby.features.closing.backup_closing_panel import BackupClosingPanel
 from derby.features.dashboard.alerts_settings_panel import AlertsSettingsPanel
@@ -34,13 +35,23 @@ class _ExtrasPanel(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
+        content.setProperty("variant", "plain")
         layout = QVBoxLayout(content)
         self.discount_presets_panel = DiscountPresetsPanel(conn, user)
         self.alerts_settings_panel = AlertsSettingsPanel(conn, user)
-        layout.addWidget(self.discount_presets_panel)
-        layout.addWidget(self.alerts_settings_panel)
+        # Each panel sits in its own white card (Figma settings cards).
+        for panel in (self.discount_presets_panel, self.alerts_settings_panel):
+            card = QFrame()
+            card.setProperty("variant", "panel")
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_3, tokens.SPACE_5, tokens.SPACE_5)
+            card_layout.addWidget(panel)
+            layout.addWidget(card)
+        layout.setContentsMargins(0, tokens.SPACE_4, tokens.SPACE_2, tokens.SPACE_4)
+        layout.setSpacing(tokens.SPACE_4)
         layout.addStretch(1)
         scroll_area.setWidget(content)
         outer.addWidget(scroll_area)
@@ -50,9 +61,11 @@ class SettingsScreen(QWidget):
     def __init__(self, conn: sqlite3.Connection, user: sqlite3.Row, db_path: Path, parent: QWidget = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, 0)
+        layout.setSpacing(tokens.SPACE_4)
 
         title = QLabel(ar.SETTINGS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         tabs = QTabWidget()
@@ -74,16 +87,11 @@ class SettingsScreen(QWidget):
         # self._general_form stays the plain form widget itself (not the
         # scroll area) -- other code (MainWindow, _update_panel.reload)
         # reaches into it directly.
-        general_scroll_area = QScrollArea()
-        general_scroll_area.setWidgetResizable(True)
-        general_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        general_scroll_area.setWidget(self._general_form)
-
-        tabs.addTab(general_scroll_area, ar.SETTINGS_TAB_GENERAL)
+        tabs.addTab(self._general_form, ar.SETTINGS_TAB_GENERAL)
         tabs.addTab(self._users_widget, ar.SETTINGS_TAB_USERS)
         tabs.addTab(self._update_panel, ar.SETTINGS_TAB_UPDATES)
         tabs.addTab(self._backup_closing_panel, ar.CLOSING_SETTINGS_TAB)
         tabs.addTab(self._extras_panel, ar.SETTINGS_TAB_EXTRAS)
         tabs.addTab(AboutPanel(), ar.SETTINGS_TAB_ABOUT)
         tabs.addTab(self._advanced_tools_panel, ar.SETTINGS_TAB_ADVANCED)
-        layout.addWidget(tabs)
+        layout.addWidget(tabs, 1)

@@ -17,6 +17,8 @@ from PySide2.QtGui import QHideEvent, QShowEvent
 from PySide2.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -27,11 +29,12 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import settings_repo, stock_items_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.stat_tile import StatTile
 from derby.core.theme.styled import enable_styled_background
 from derby.core.utils import error_log
 from derby.core.utils.money import format_egp
-from derby.core.utils.time_utils import utc_now
+from derby.core.utils.time_utils import to_cairo, utc_now
 from derby.features.auth import permissions
 from derby.features.closing import backup_service
 from derby.features.dashboard import daily_stats_service
@@ -50,6 +53,7 @@ _EXTERNAL_BACKUP_ROLES = {"ok": "success", "warning": "warning", "missing": "err
 _REFRESH_INTERVAL_MS = 30_000
 _TOP_ITEMS_LIMIT = 5
 _BAR_STRETCH_TOTAL = 100
+_TILE_COLUMNS = 4
 
 
 def _build_bar_row(label_text: str, value_text: str, fraction: float, accent: bool = False) -> QWidget:
@@ -57,7 +61,9 @@ def _build_bar_row(label_text: str, value_text: str, fraction: float, accent: bo
     layout stretch factors (not a fixed pixel width, so it stays correct
     at any container width), and the value. No QtCharts, no animation."""
     row = QWidget()
+    row.setProperty("variant", "plain")
     layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
     layout.addWidget(QLabel(label_text))
 
     track = QWidget()
@@ -156,45 +162,62 @@ class DailyStatsScreen(QWidget):
     # --- construction ----------------------------------------------------
 
     def _build_ui(self) -> None:
+        # Figma 05 Home: 24px page padding, 20px between blocks. Title row
+        # stays put; everything under it scrolls.
         outer = QVBoxLayout(self)
-        title = QLabel(ar.DASHBOARD_TITLE)
-        title.setProperty("role", "title")
-        outer.addWidget(title)
+        outer.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, 0)
+        outer.setSpacing(tokens.SPACE_5)
 
+        title_row = QHBoxLayout()
+        title_row.setSpacing(tokens.SPACE_3)
+        title = QLabel(ar.DASHBOARD_TITLE)
+        title.setProperty("role", "pageTitle")
+        title_row.addWidget(title)
+        title_row.addStretch(1)
+
+        # Not in the Figma Home frame, but existing behaviour (day switcher
+        # and the new-invoice chooser): kept as a compact toolbar beside the
+        # title rather than dropped.
+        self._prev_button = QPushButton(ar.DASHBOARD_PREV_DAY_BUTTON)
+        self._prev_button.clicked.connect(self._on_prev_day)
+        self._date_label = QLabel("")
+        self._date_label.setProperty("role", "subtitle")
+        self._next_button = QPushButton(ar.DASHBOARD_NEXT_DAY_BUTTON)
+        self._next_button.clicked.connect(self._on_next_day)
         self._new_invoice_button = QPushButton(ar.DASHBOARD_NEW_INVOICE_BUTTON)
         self._new_invoice_button.setProperty("variant", "primary")
         self._new_invoice_button.clicked.connect(self._on_new_invoice)
-        outer.addWidget(self._new_invoice_button)
+        for widget in (self._new_invoice_button, self._prev_button, self._date_label, self._next_button):
+            title_row.addWidget(widget)
+        outer.addLayout(title_row)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, tokens.SPACE_2, tokens.SPACE_6)
+        content_layout.setSpacing(tokens.SPACE_5)
+        scroll_area.setWidget(content)
+        outer.addWidget(scroll_area, 1)
 
         self._alerts_center = None
         if self._is_owner:
             self._alerts_center = AlertsCenter(self._conn)
             self._alerts_center.navigate_requested.connect(self.navigate_requested.emit)
-            outer.addWidget(self._alerts_center)
+            content_layout.addWidget(self._alerts_center)
 
-        date_row = QHBoxLayout()
-        self._prev_button = QPushButton(ar.DASHBOARD_PREV_DAY_BUTTON)
-        self._prev_button.clicked.connect(self._on_prev_day)
-        date_row.addWidget(self._prev_button)
-        self._date_label = QLabel("")
-        self._date_label.setProperty("role", "subtitle")
-        date_row.addWidget(self._date_label)
-        self._next_button = QPushButton(ar.DASHBOARD_NEXT_DAY_BUTTON)
-        self._next_button.clicked.connect(self._on_next_day)
-        date_row.addWidget(self._next_button)
-        date_row.addStretch(1)
-        outer.addLayout(date_row)
+        # Four equal columns; the first tile of each row lands on the right
+        # in RTL. Row 1 sales, row 2 payment methods + stock, row 3 (owner
+        # only) money-out and profit.
+        self._tiles_grid = QGridLayout()
+        self._tiles_grid.setHorizontalSpacing(tokens.SPACE_3)
+        self._tiles_grid.setVerticalSpacing(tokens.SPACE_3)
+        for column in range(_TILE_COLUMNS):
+            self._tiles_grid.setColumnStretch(column, 1)
+        content_layout.addLayout(self._tiles_grid)
 
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        scroll_area.setWidget(content)
-        outer.addWidget(scroll_area, 1)
-
-        self._tiles_row = QHBoxLayout()
-        content_layout.addLayout(self._tiles_row)
         self._tile_net_sales = StatTile(ar.REPORTS_SUMMARY_NET_SALES)
         self._tile_invoice_count = StatTile(ar.REPORTS_SUMMARY_INVOICE_COUNT)
         self._tile_average_invoice = StatTile(ar.REPORTS_SUMMARY_AVERAGE_INVOICE)
@@ -202,39 +225,33 @@ class DailyStatsScreen(QWidget):
         self._tile_cash = StatTile(ar.PAYMENT_METHOD_CASH)
         self._tile_instapay = StatTile(ar.PAYMENT_METHOD_INSTAPAY)
         self._tile_credit = StatTile(ar.PAYMENT_METHOD_CREDIT)
-        for tile in (
-            self._tile_net_sales, self._tile_invoice_count, self._tile_average_invoice,
-            self._tile_discounts, self._tile_cash, self._tile_instapay, self._tile_credit,
-        ):
-            self._tiles_row.addWidget(tile)
-
-        self._owner_tiles_row = QHBoxLayout()
-        content_layout.addLayout(self._owner_tiles_row)
+        # Both roles: a quick operational pulse -- it exposes no costs, so
+        # there is no permission gate here (see view_cost_data). The
+        # cash-in-drawer tile stays off the home screen on purpose (it
+        # lives on الخزنة only).
+        self._tile_low_stock = StatTile(ar.DASHBOARD_LOW_STOCK_LABEL)
         self._tile_expenses = StatTile(ar.REPORTS_SUMMARY_EXPENSES)
         self._tile_net_today = StatTile(ar.DASHBOARD_NET_TODAY_LABEL)
         self._tile_gross_profit = StatTile(ar.DASHBOARD_GROSS_PROFIT_TODAY_LABEL)
         self._tile_external_backup = StatTile(ar.DASHBOARD_EXTERNAL_BACKUP_LABEL)
-        self._owner_tiles_row.addWidget(self._tile_expenses)
-        self._owner_tiles_row.addWidget(self._tile_net_today)
-        self._owner_tiles_row.addWidget(self._tile_gross_profit)
-        self._owner_tiles_row.addWidget(self._tile_external_backup)
-        self._owner_tiles_row.addStretch(1)
-        self._tile_expenses.setVisible(self._is_owner)
-        self._tile_net_today.setVisible(self._is_owner)
-        self._tile_gross_profit.setVisible(self._is_owner)
-        self._tile_external_backup.setVisible(self._is_owner)
 
-        # Both roles: a quick operational pulse -- neither tile exposes
-        # costs, so there is no permission gate here (see view_cost_data).
-        self._pulse_tiles_row = QHBoxLayout()
-        content_layout.addLayout(self._pulse_tiles_row)
-        # The cash-in-drawer tile was removed from the home screen on
-        # purpose (it lives on الخزنة only). The remaining tile takes the
-        # whole row instead of leaving a gap beside it.
-        self._tile_low_stock = StatTile(ar.DASHBOARD_LOW_STOCK_LABEL)
-        self._pulse_tiles_row.addWidget(self._tile_low_stock)
+        everyone_tiles = (
+            self._tile_net_sales, self._tile_invoice_count, self._tile_average_invoice, self._tile_discounts,
+            self._tile_cash, self._tile_instapay, self._tile_credit, self._tile_low_stock,
+        )
+        owner_tiles = (
+            self._tile_expenses, self._tile_net_today, self._tile_gross_profit, self._tile_external_backup,
+        )
+        for index, tile in enumerate(everyone_tiles):
+            self._tiles_grid.addWidget(tile, *divmod(index, _TILE_COLUMNS))
+        for index, tile in enumerate(owner_tiles):
+            if self._is_owner:
+                self._tiles_grid.addWidget(tile, 2 + index // _TILE_COLUMNS, index % _TILE_COLUMNS)
+            else:
+                tile.hide()
 
         self._tables_status_label = QLabel("")
+        self._tables_status_label.setProperty("role", "subtitle")
         content_layout.addWidget(self._tables_status_label)
 
         self._open_orders_panel = OpenOrdersPanel(self._conn)
@@ -247,46 +264,69 @@ class DailyStatsScreen(QWidget):
         self._charts_container = QWidget()
         charts_layout = QVBoxLayout(self._charts_container)
         charts_layout.setContentsMargins(0, 0, 0, 0)
+        charts_layout.setSpacing(tokens.SPACE_3)
         content_layout.addWidget(self._charts_container)
 
-        hourly_title = QLabel(ar.DASHBOARD_HOURLY_SALES_TITLE)
-        hourly_title.setProperty("role", "subtitle")
-        charts_layout.addWidget(hourly_title)
+        hourly_card, hourly_layout = self._chart_card(ar.DASHBOARD_HOURLY_SALES_TITLE)
         self._hourly_chart = HourlyBarChart()
-        charts_layout.addWidget(self._hourly_chart)
+        hourly_layout.addWidget(self._hourly_chart)
+        charts_layout.addWidget(hourly_card)
 
-        top_items_title = QLabel(ar.DASHBOARD_TOP_ITEMS_TITLE)
-        top_items_title.setProperty("role", "subtitle")
-        charts_layout.addWidget(top_items_title)
+        # Top items / by category / PlayStation vs cafe: three equal cards.
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(tokens.SPACE_4)
+        top_card, top_layout = self._chart_card(ar.DASHBOARD_TOP_ITEMS_TITLE)
         self._top_items_layout = QVBoxLayout()
-        charts_layout.addLayout(self._top_items_layout)
-
-        category_title = QLabel(ar.DASHBOARD_CATEGORY_SPLIT_TITLE)
-        category_title.setProperty("role", "subtitle")
-        charts_layout.addWidget(category_title)
+        self._top_items_layout.setSpacing(tokens.SPACE_2)
+        top_layout.addLayout(self._top_items_layout)
+        top_layout.addStretch(1)
+        category_card, category_layout = self._chart_card(ar.DASHBOARD_CATEGORY_SPLIT_TITLE)
         self._category_layout = QVBoxLayout()
-        charts_layout.addLayout(self._category_layout)
-
-        ps_vs_cafe_title = QLabel(ar.DASHBOARD_PS_VS_CAFE_TITLE)
-        ps_vs_cafe_title.setProperty("role", "subtitle")
-        charts_layout.addWidget(ps_vs_cafe_title)
+        self._category_layout.setSpacing(tokens.SPACE_2)
+        category_layout.addLayout(self._category_layout)
+        category_layout.addStretch(1)
+        ps_card, ps_layout = self._chart_card(ar.DASHBOARD_PS_VS_CAFE_TITLE)
         self._ps_vs_cafe_layout = QVBoxLayout()
-        charts_layout.addLayout(self._ps_vs_cafe_layout)
+        self._ps_vs_cafe_layout.setSpacing(tokens.SPACE_2)
+        ps_layout.addLayout(self._ps_vs_cafe_layout)
+        ps_layout.addStretch(1)
+        for card in (top_card, category_card, ps_card):
+            cards_row.addWidget(card, 1)
+        charts_layout.addLayout(cards_row)
 
+        # The Figma Home hides the vs-yesterday / vs-last-week delta rows.
+        # They are still computed (daily_stats_service and its tests are
+        # untouched); only the labels are not shown.
         comparison_row = QHBoxLayout()
         self._vs_yesterday_label = QLabel("")
+        self._vs_yesterday_label.hide()
         comparison_row.addWidget(self._vs_yesterday_label)
         self._vs_last_week_label = QLabel("")
+        self._vs_last_week_label.hide()
         comparison_row.addWidget(self._vs_last_week_label)
         comparison_row.addStretch(1)
         charts_layout.addLayout(comparison_row)
 
         self._empty_state_label = QLabel(ar.DASHBOARD_EMPTY_STATE)
+        self._empty_state_label.setProperty("role", "subtitle")
         self._empty_state_label.setWordWrap(True)
         self._empty_state_label.setVisible(False)
         content_layout.addWidget(self._empty_state_label)
 
         content_layout.addStretch(1)
+
+    @staticmethod
+    def _chart_card(title_text: str):
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        layout = QVBoxLayout(card)
+        inset = tokens.SPACE_4 - 1
+        layout.setContentsMargins(inset, inset, inset, inset)
+        layout.setSpacing(tokens.SPACE_3)
+        title = QLabel(title_text)
+        title.setProperty("role", "blockTitle")
+        layout.addWidget(title)
+        return card, layout
 
     @staticmethod
     def _clear_layout(layout) -> None:
@@ -423,14 +463,26 @@ class DailyStatsScreen(QWidget):
         self._hourly_chart.set_values(
             report_service.sales_by_hour(self._conn, self._selected_date)
         )
+        # Amber only for the CURRENT hour, and only when looking at today.
+        if self._selected_date == report_service.today_business_date(self._conn):
+            self._hourly_chart.set_highlight_hour(to_cairo(utc_now()).hour)
+        else:
+            self._hourly_chart.set_highlight_hour(None)
 
         self._clear_layout(self._top_items_layout)
         top_items = report.top_items_by_qty[:_TOP_ITEMS_LIMIT]
         if not top_items:
-            self._top_items_layout.addWidget(QLabel(ar.REPORTS_EMPTY_STATE))
+            empty = QLabel(ar.REPORTS_EMPTY_STATE)
+            empty.setProperty("role", "bodySecondary")
+            self._top_items_layout.addWidget(empty)
+        top_revenue = max((item.revenue_piasters for item in top_items), default=0) or 1
         for item in top_items:
+            # Same BarRow as the category split: name, bar by revenue, "qty × amount".
             self._top_items_layout.addWidget(
-                QLabel("{0} — {1} — {2}".format(item.name, item.qty, format_egp(item.revenue_piasters)))
+                _build_bar_row(
+                    item.name, "{0} × {1}".format(item.qty, format_egp(item.revenue_piasters)),
+                    item.revenue_piasters / top_revenue,
+                )
             )
 
         self._clear_layout(self._category_layout)

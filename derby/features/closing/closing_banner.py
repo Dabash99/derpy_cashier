@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import sqlite3
 
-from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QVBoxLayout, QWidget
 
+from derby.core.components.banner import TONE_ERROR, Banner
 from derby.core.db import day_closures_repo, settings_repo
 from derby.core.i18n import ar
 from derby.core.integrations import whatsapp
-from derby.core.theme.styled import enable_styled_background
+from derby.core.theme import tokens
 from derby.core.utils.time_utils import utc_now
 from derby.features.closing import closing_service
 from derby.features.closing.closing_report_viewer_dialog import ClosingReportViewerDialog
@@ -22,14 +23,13 @@ class ClosingBannerWidget(QWidget):
     def __init__(self, conn: sqlite3.Connection, user: sqlite3.Row, parent: QWidget = None) -> None:
         super().__init__(parent)
         self.setObjectName("ClosingBanner")
-        self.setProperty("variant", "banner")
-        enable_styled_background(self)
         self._conn = conn
         self._user = user
         self._status_label_by_closure_id = {}
         self._rows_layout = QVBoxLayout(self)
-        self._rows_layout.setContentsMargins(12, 8, 12, 8)
-        self._rows_layout.setSpacing(4)
+        # Same 24px page gutter as the screen below; each row is a Figma Banner.
+        self._rows_layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_4, tokens.SPACE_6, 0)
+        self._rows_layout.setSpacing(tokens.SPACE_2)
         self.reload()
         self.setVisible(self._rows_layout.count() > 0)
 
@@ -50,43 +50,22 @@ class ClosingBannerWidget(QWidget):
         self._status_label_by_closure_id = {}
 
         if closing_service.is_backup_stale_for_banner(self._conn, utc_now()):
-            old_backup_label = QLabel(ar.CLOSING_OLD_BACKUP_WARNING)
-            old_backup_label.setProperty("role", "error")
-            self._rows_layout.addWidget(old_backup_label)
+            self._rows_layout.addWidget(Banner(ar.CLOSING_OLD_BACKUP_WARNING, TONE_ERROR))
 
         for closure in day_closures_repo.list_unsent_closures(self._conn):
             self._rows_layout.addWidget(self._build_closure_row(closure))
 
     def _build_closure_row(self, closure: sqlite3.Row) -> QWidget:
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.addWidget(QLabel(ar.CLOSING_BANNER_TEXT.format(date=closure["business_date"])))
-
-        whatsapp_button = QPushButton(ar.CLOSING_BANNER_WHATSAPP_BUTTON)
-        whatsapp_button.clicked.connect(lambda _checked=False, c=closure: self._on_send(c, self._configured_method()))
-        layout.addWidget(whatsapp_button)
-
-        browser_button = QPushButton(ar.CLOSING_BANNER_BROWSER_BUTTON)
-        browser_button.clicked.connect(lambda _checked=False, c=closure: self._on_send(c, whatsapp.METHOD_BROWSER))
-        layout.addWidget(browser_button)
-
-        copy_button = QPushButton(ar.CLOSING_BANNER_COPY_BUTTON)
-        copy_button.clicked.connect(lambda _checked=False, c=closure: self._on_send(c, whatsapp.METHOD_COPY))
-        layout.addWidget(copy_button)
-
-        view_button = QPushButton(ar.CLOSING_BANNER_VIEW_BUTTON)
-        view_button.clicked.connect(lambda _checked=False, c=closure: self._on_view(c))
-        layout.addWidget(view_button)
-
-        sent_button = QPushButton(ar.CLOSING_BANNER_SENT_BUTTON)
-        sent_button.clicked.connect(lambda _checked=False, c=closure: self._on_mark_sent(c))
-        layout.addWidget(sent_button)
-
-        status_label = QLabel("")
-        layout.addWidget(status_label)
-        self._status_label_by_closure_id[closure["id"]] = status_label
-
-        return row
+        banner = Banner(ar.CLOSING_BANNER_TEXT.format(date=closure["business_date"]))
+        banner.add_action(
+            ar.CLOSING_BANNER_WHATSAPP_BUTTON, lambda c=closure: self._on_send(c, self._configured_method())
+        )
+        banner.add_action(ar.CLOSING_BANNER_BROWSER_BUTTON, lambda c=closure: self._on_send(c, whatsapp.METHOD_BROWSER))
+        banner.add_action(ar.CLOSING_BANNER_COPY_BUTTON, lambda c=closure: self._on_send(c, whatsapp.METHOD_COPY))
+        banner.add_action(ar.CLOSING_BANNER_VIEW_BUTTON, lambda c=closure: self._on_view(c))
+        banner.add_action(ar.CLOSING_BANNER_SENT_BUTTON, lambda c=closure: self._on_mark_sent(c), kind="primary")
+        self._status_label_by_closure_id[closure["id"]] = banner.add_status_label()
+        return banner
 
     def _configured_method(self) -> str:
         return settings_repo.get(self._conn, "whatsapp_method", whatsapp.METHOD_DESKTOP) or whatsapp.METHOD_DESKTOP

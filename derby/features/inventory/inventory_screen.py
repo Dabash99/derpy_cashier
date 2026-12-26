@@ -19,8 +19,15 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import purchases_repo, stock_items_repo, suppliers_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.tab_bar import configure_tab_widget
-from derby.core.theme.table_style import centered_item, configure_table, fit_table_height, right_item
+from derby.core.theme.table_style import (
+    centered_item,
+    configure_table,
+    fit_table_height,
+    mark_as_stale,
+    right_item,
+)
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
 from derby.core.utils.time_utils import utc_now
@@ -56,8 +63,10 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        outer.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.INVENTORY_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         outer.addWidget(title)
 
         self._tabs = QTabWidget()
@@ -73,6 +82,8 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
     def _build_stock_tab(self) -> None:
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_4)
 
         top_row = QHBoxLayout()
         add_button = QPushButton(ar.INVENTORY_ADD_ITEM_BUTTON)
@@ -97,8 +108,8 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
         # (padding + Cairo font metrics) exceeds the app-wide row height,
         # which silently clips the tops/bottoms of their Arabic glyphs --
         # taller rows just for this table, not a global token change.
-        self._stock_table.verticalHeader().setDefaultSectionSize(64)
-        self._stock_table.verticalHeader().setMinimumSectionSize(64)
+        self._stock_table.verticalHeader().setDefaultSectionSize(52)
+        self._stock_table.verticalHeader().setMinimumSectionSize(52)
         layout.addWidget(self._stock_table)
 
         self._stock_export_panel = ExportPanel(lambda: "المخزون_{0}".format(utc_now().strftime("%Y%m%d")))
@@ -122,27 +133,34 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
                 status = ar.INVENTORY_STATUS_LOW
             else:
                 status = ar.INVENTORY_STATUS_OK
-            self._stock_table.setItem(row_index, 0, right_item(item["name"]))
-            self._stock_table.setItem(row_index, 1, centered_item("{0:g} {1}".format(item["current_qty"], item["unit"])))
-            self._stock_table.setItem(row_index, 2, centered_item("{0:g}".format(item["min_qty"])))
-            self._stock_table.setItem(row_index, 3, centered_item(format_egp(int(round(item["avg_cost_piasters"])))))
-            self._stock_table.setItem(row_index, 4, centered_item(format_egp(value)))
-            self._stock_table.setItem(row_index, 5, centered_item(status))
+            # Figma "Stale" row: low / negative stock is tinted.
+            tint = mark_as_stale if item["current_qty"] <= item["min_qty"] else (lambda cell: cell)
+            self._stock_table.setItem(row_index, 0, tint(right_item(item["name"])))
+            self._stock_table.setItem(row_index, 1, tint(centered_item("{0:g} {1}".format(item["current_qty"], item["unit"]))))
+            self._stock_table.setItem(row_index, 2, tint(centered_item("{0:g}".format(item["min_qty"]))))
+            self._stock_table.setItem(row_index, 3, tint(centered_item(format_egp(int(round(item["avg_cost_piasters"]))))))
+            self._stock_table.setItem(row_index, 4, tint(centered_item(format_egp(value))))
+            self._stock_table.setItem(row_index, 5, tint(centered_item(status)))
 
             actions = QWidget()
             actions_layout = QHBoxLayout(actions)
             actions_layout.setContentsMargins(0, 0, 0, 0)
-            actions_layout.setSpacing(4)
+            actions_layout.setSpacing(tokens.SPACE_1)
+            actions_layout.setContentsMargins(tokens.SPACE_1, 0, tokens.SPACE_1, 0)
             edit_button = QPushButton(ar.INVENTORY_EDIT_BUTTON)
+            edit_button.setProperty("dense", "true")
             edit_button.clicked.connect(lambda _c=False, i=item: self._on_edit_item(i))
             actions_layout.addWidget(edit_button)
             purchase_button = QPushButton(ar.INVENTORY_PURCHASE_BUTTON)
+            purchase_button.setProperty("dense", "true")
             purchase_button.clicked.connect(lambda _c=False: self._on_add_purchase())
             actions_layout.addWidget(purchase_button)
             waste_button = QPushButton(ar.INVENTORY_WASTE_BUTTON)
+            waste_button.setProperty("dense", "true")
             waste_button.clicked.connect(lambda _c=False, i=item: self._on_waste(i))
             actions_layout.addWidget(waste_button)
             stocktake_button = QPushButton(ar.INVENTORY_STOCKTAKE_BUTTON)
+            stocktake_button.setProperty("dense", "true")
             stocktake_button.clicked.connect(lambda _c=False, i=item: self._on_stocktake(i))
             actions_layout.addWidget(stocktake_button)
             self._stock_table.setCellWidget(row_index, 6, actions)
@@ -177,13 +195,17 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
     def _build_purchases_tab(self) -> None:
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_4)
 
         add_button = QPushButton(ar.INVENTORY_PURCHASE_DIALOG_TITLE)
         add_button.setProperty("variant", "primary")
         add_button.clicked.connect(self._on_add_purchase)
         layout.addWidget(add_button)
 
-        layout.addWidget(QLabel(ar.INVENTORY_PURCHASE_HISTORY_TITLE))
+        history_title = QLabel(ar.INVENTORY_PURCHASE_HISTORY_TITLE)
+        history_title.setProperty("role", "blockTitle")
+        layout.addWidget(history_title)
         self._purchases_table = QTableWidget(0, 5)
         self._purchases_table.setHorizontalHeaderLabels(
             [
@@ -216,6 +238,7 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
             self._purchases_table.setItem(row_index, 3, centered_item(status))
             if not purchase["is_paid"]:
                 mark_paid_button = QPushButton(ar.INVENTORY_PURCHASE_MARK_PAID_BUTTON)
+                mark_paid_button.setProperty("dense", "true")
                 mark_paid_button.clicked.connect(lambda _c=False, p=purchase: self._on_mark_paid(p))
                 self._purchases_table.setCellWidget(row_index, 4, mark_paid_button)
             else:
@@ -236,6 +259,8 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
     def _build_suppliers_tab(self) -> None:
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_4)
 
         add_button = QPushButton(ar.INVENTORY_SUPPLIER_ADD_BUTTON)
         add_button.setProperty("variant", "primary")
@@ -260,6 +285,7 @@ class InventoryScreen(RefreshOnChangeMixin, QWidget):
             self._suppliers_table.setItem(row_index, 1, centered_item(supplier["phone"] or "—"))
             self._suppliers_table.setItem(row_index, 2, centered_item(format_egp(owed)))
             edit_button = QPushButton(ar.INVENTORY_SUPPLIER_EDIT_BUTTON)
+            edit_button.setProperty("dense", "true")
             edit_button.clicked.connect(lambda _c=False, s=supplier: self._on_edit_supplier(s))
             self._suppliers_table.setCellWidget(row_index, 3, edit_button)
         fit_table_height(self._suppliers_table, max_rows=15)

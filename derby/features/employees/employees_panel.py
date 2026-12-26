@@ -20,6 +20,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import employees_repo, users_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import egp_to_piasters, piasters_to_egp_float
 from derby.features.employees import employee_service
 from derby.features.employees.exceptions import EmployeeError
@@ -36,6 +37,8 @@ class EmployeesPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         self._list = QListWidget()
         self._list.currentItemChanged.connect(self._on_selection_changed)
         layout.addWidget(self._list)

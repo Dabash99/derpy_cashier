@@ -8,7 +8,9 @@ from typing import Optional
 
 from PySide2.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
+from derby.core.components.field import LabeledField
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.utils.money import format_egp
 from derby.features.customers.credit_sale_dialog import CreditSaleDialog
 from derby.features.menu.price_parsing import parse_product_price
@@ -30,28 +32,36 @@ class PaymentDialog(QDialog):
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
 
-        total_label = QLabel("{0}: {1}".format(ar.PAYMENT_TOTAL_LABEL, format_egp(self._order["total_piasters"])))
-        total_label.setProperty("role", "title")
-        layout.addWidget(total_label)
+        # Figma P/Payment: "label  value" on one line, value in the action
+        # text color at Display size; received amount as a labelled field.
+        total_row = QHBoxLayout()
+        total_row.setSpacing(tokens.SPACE_2)
+        total_caption = QLabel(ar.PAYMENT_TOTAL_LABEL)
+        total_caption.setProperty("role", "blockTitle")
+        total_row.addWidget(total_caption)
+        total_label = QLabel(format_egp(self._order["total_piasters"]))
+        total_label.setProperty("role", "dialogTotal")
+        total_row.addWidget(total_label)
+        total_row.addStretch(1)
+        layout.addLayout(total_row)
 
-        received_row = QHBoxLayout()
-        received_row.addWidget(QLabel(ar.PAYMENT_RECEIVED_LABEL))
         self._received_input = QLineEdit()
         self._received_input.textChanged.connect(self._update_change)
-        received_row.addWidget(self._received_input)
-        layout.addLayout(received_row)
+        layout.addWidget(LabeledField(ar.PAYMENT_RECEIVED_LABEL, self._received_input, width=0))
 
         self._change_label = QLabel("")
+        self._change_label.setProperty("role", "successText")
         layout.addWidget(self._change_label)
 
         buttons_row = QHBoxLayout()
+        buttons_row.setSpacing(tokens.SPACE_3)
         cash_button = QPushButton(ar.PAYMENT_CASH_BUTTON)
         cash_button.setProperty("variant", "primary")
         cash_button.clicked.connect(lambda: self._on_pay("cash"))
         buttons_row.addWidget(cash_button)
 
         instapay_button = QPushButton(ar.PAYMENT_INSTAPAY_BUTTON)
-        instapay_button.setProperty("variant", "primary")
+        instapay_button.setProperty("variant", "secondary")
         instapay_button.clicked.connect(lambda: self._on_pay("instapay"))
         buttons_row.addWidget(instapay_button)
 

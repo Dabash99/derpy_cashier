@@ -11,6 +11,10 @@ DERBY_DATA_DIR/DERBY_DOCS_DIR -- never %APPDATA%, never Documents\\Derby.
 
 Usage:
     .venv\\Scripts\\python.exe tools\\preview_screens.py
+
+Optional environment variables:
+    PREVIEW_ONLY=auth_login_screen,shell_owner   only these labels
+    PREVIEW_SIZE=1366x768                        window size for every grab
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ import os
 import sys
 import tempfile
 import traceback
+from datetime import timedelta
 from pathlib import Path
 
 _work_dir = Path(tempfile.mkdtemp(prefix="derby_preview_"))
@@ -29,6 +34,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = PROJECT_ROOT / "build" / "preview"
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from PySide2.QtCore import Qt  # noqa: E402
 from PySide2.QtWidgets import QApplication  # noqa: E402
 
 from derby.core.db import (  # noqa: E402
@@ -45,14 +51,19 @@ from derby.core.db import (  # noqa: E402
 )
 from derby.core.db.connection import connect  # noqa: E402
 from derby.core.db.migrations import run_pending_migrations  # noqa: E402
+from derby.core.theme import dialog_style  # noqa: E402
 from derby.core.theme.fonts import load_bundled_fonts  # noqa: E402
 from derby.core.theme.stylesheet import build_stylesheet  # noqa: E402
+from derby.features.audit.audit_log_screen import AuditLogScreen  # noqa: E402
 from derby.features.auth.login_screen import LoginScreen  # noqa: E402
 from derby.features.auth.setup_screen import SetupScreen  # noqa: E402
 from derby.features.closing.closures_list_dialog import ClosuresListDialog  # noqa: E402
+from derby.features.customers.customers_screen import CustomersScreen  # noqa: E402
 from derby.features.dashboard.daily_stats_screen import DailyStatsScreen  # noqa: E402
 from derby.features.expenses.expenses_screen import ExpensesScreen  # noqa: E402
 from derby.features.expenses.expenses_service import today_business_date  # noqa: E402
+from derby.features.inventory.drawer_screen import DrawerScreen  # noqa: E402
+from derby.features.inventory.inventory_screen import InventoryScreen  # noqa: E402
 from derby.features.menu.menu_screen import MenuScreen  # noqa: E402
 from derby.features.playstation import ps_service  # noqa: E402
 from derby.features.playstation.playstation_screen import PlaystationScreen  # noqa: E402
@@ -67,6 +78,7 @@ from derby.features.settings.go_live_cleanup_dialog import GoLiveCleanupDialog  
 from derby.features.settings.settings_screen import SettingsScreen  # noqa: E402
 from derby.features.shell.idle_filter import IdleTimer  # noqa: E402
 from derby.features.shell.main_window import MainWindow  # noqa: E402
+from derby.features.shifts.shifts_employees_screen import ShiftsEmployeesScreen  # noqa: E402
 from derby.features.supplies.supplies_screen import SuppliesScreen  # noqa: E402
 from derby.features.tables.move_order_dialog import MoveOrderDialog  # noqa: E402
 from derby.features.tables.tables_screen import TablesScreen  # noqa: E402
@@ -87,6 +99,9 @@ def _seed(conn) -> dict:
     coffee_id = products_repo.create_product(conn, drinks_id, "قهوة تركي", "", 2500)
     products_repo.create_product(conn, drinks_id, "كابتشينو", "", 3500)
     products_repo.create_product(conn, drinks_id, "اسم منتج طويل جدًا جدًا يتجاوز العرض المتاح للبطاقة", "", 4000)
+    longest_id = products_repo.create_product(conn, drinks_id, "آيس أمريكان كوفي حليب", "Iced American Coffee Milk", 4500)
+    conn.execute("UPDATE products SET needs_price_review = 1 WHERE id = ?", (longest_id,))
+    conn.commit()
     addon_group = addons_repo.create_group(conn, "الحجم")
     addons_repo.create_addon(conn, addon_group, "كبير", 500)
     addons_repo.set_product_addon_groups(conn, coffee_id, [addon_group])
@@ -133,6 +148,12 @@ def _seed(conn) -> dict:
         if day_index < 3:
             day_closures_repo.mark_sent(conn, closure_id, owner_id)
 
+    from derby.features.inventory import drawer_service
+
+    drawer_service.open_drawer(conn, 50000, owner_id)
+    drawer_service.record_deposit(conn, 20000, "إيداع تجريبي", owner_id)
+    drawer_service.record_withdrawal(conn, 5000, "سحب تجريبي", owner_id)
+
     return {
         "owner_id": owner_id,
         "cashier_id": cashier_id,
@@ -143,7 +164,21 @@ def _seed(conn) -> dict:
     }
 
 
+def _wanted(label: str) -> bool:
+    only = os.environ.get("PREVIEW_ONLY", "").strip()
+    return not only or label in [item.strip() for item in only.split(",")]
+
+
+def _size_override(default):
+    text = os.environ.get("PREVIEW_SIZE", "").strip()
+    if not text:
+        return default
+    width, height = text.lower().split("x")
+    return (int(width), int(height))
+
+
 def _save(widget, name: str, size=(1100, 720)) -> None:
+    size = _size_override(size)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     widget.resize(*size)
     widget.show()
@@ -160,7 +195,63 @@ def _save(widget, name: str, size=(1100, 720)) -> None:
     widget.close()
 
 
+def _ps_prepaid_pages(conn, owner):
+    """PlayStation screen with a running prepaid timer on the second device,
+    then (after back-dating the timer) an expired one."""
+    from derby.core.utils.time_utils import utc_now
+
+    device = ps_devices_repo.list_devices(conn)[1]
+    ps_devices_repo.set_rates(conn, device["id"], 4000, 6000)
+    ps_service.start_prepaid_session(conn, device["id"], "single", 3000, "cash", owner)
+    _save(PlaystationScreen(conn, owner), "playstation_prepaid_running", size=(1126, 768))
+    long_ago = (utc_now() - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+    conn.execute("UPDATE ps_prepaid_timers SET started_at_utc = ? WHERE device_id = ?", (long_ago, device["id"]))
+    conn.commit()
+    return PlaystationScreen(conn, owner)
+
+
+def _pos_working_page(conn, user, ids):
+    screen = PosScreen(conn, user)
+    screen.open_order(ids["busy_order_id"])
+    return screen
+
+
+def _states_gallery():
+    """Loading skeleton + error banner + empty state + toast (Figma S/ states)."""
+    from PySide2.QtWidgets import QVBoxLayout, QWidget
+
+    from derby.core.components.banner import TONE_ERROR, Banner
+    from derby.core.components.empty_state import EmptyState
+    from derby.core.components.skeleton import LoadingSkeleton
+    from derby.core.components.toast import Toast
+
+    page = QWidget()
+    layout = QVBoxLayout(page)
+    layout.setContentsMargins(24, 24, 24, 24)
+    layout.setSpacing(16)
+    error = Banner("تعذّر تحميل البيانات", TONE_ERROR)
+    error.add_action("إعادة المحاولة", lambda: None)
+    layout.addWidget(error)
+    layout.addWidget(LoadingSkeleton(), 1)
+    layout.addWidget(EmptyState("لا توجد بيانات"))
+    page.toast = Toast(page)
+    page.toast.show_message("تم حفظ الطلب", duration_ms=60000)
+    return page
+
+
+def _tab_page(build_fn, index: int):
+    """Screen with the given tab page selected (tab pages T/ and U/ in Figma)."""
+    from PySide2.QtWidgets import QTabWidget
+
+    screen = build_fn()
+    tabs = screen.findChildren(QTabWidget)
+    tabs[0].setCurrentIndex(index)
+    return screen
+
+
 def _try(label: str, build_fn) -> None:
+    if not _wanted(label):
+        return
     ATTEMPTED.append(label)
     try:
         widget = build_fn()
@@ -182,6 +273,8 @@ def _try_shell_chrome(label_prefix: str, conn, user, db_path) -> None:
     background-color unless Qt.WA_StyledBackground is set (see
     derby/core/theme/styled.py). Fixed at the source, so the whole
     window can be grabbed directly now."""
+    if not _wanted(label_prefix):
+        return
     ATTEMPTED.append(label_prefix)
     try:
         app = QApplication.instance()
@@ -200,7 +293,9 @@ def _try_shell_chrome(label_prefix: str, conn, user, db_path) -> None:
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     load_bundled_fonts()
+    app.setLayoutDirection(Qt.RightToLeft)
     app.setStyleSheet(build_stylesheet())
+    app._dialog_spacing_filter = dialog_style.install(app)
 
     db_path = _work_dir / "preview.db"
     conn = connect(db_path)
@@ -220,13 +315,27 @@ def main() -> int:
     _try_shell_chrome("shell_owner", conn, owner, db_path)
     _try_shell_chrome("shell_cashier", conn, cashier, db_path)
     _try("pos_screen", lambda: PosScreen(conn, cashier))
+    _try("pos_working", lambda: _pos_working_page(conn, cashier, ids))
     _try("tables_screen", lambda: TablesScreen(conn, owner))
     _try("playstation_screen", lambda: PlaystationScreen(conn, owner))
-    _try("menu_screen", lambda: MenuScreen(conn, owner["id"]))
+    _try("playstation_prepaid_expired", lambda: _ps_prepaid_pages(conn, owner))
+    # The artificial 60-character product (for the POS card preview) would
+    # dominate the menu table widths; hide it for this one screen.
+    conn.execute("UPDATE products SET is_active = 0 WHERE name_ar LIKE 'اسم منتج طويل%'")
+    conn.commit()
+    _try("menu_screen", lambda: MenuScreen(conn, owner))
+    conn.execute("UPDATE products SET is_active = 1 WHERE name_ar LIKE 'اسم منتج طويل%'")
+    conn.commit()
     _try("expenses_screen", lambda: ExpensesScreen(conn, owner))
     _try("reports_screen", lambda: ReportsScreen(conn, owner))
     _try("sales_log_screen", lambda: SalesLogScreen(conn, owner))
     _try("settings_screen", lambda: SettingsScreen(conn, owner, db_path))
+    _try("drawer_screen_owner", lambda: DrawerScreen(conn, owner))
+    _try("drawer_screen_cashier", lambda: DrawerScreen(conn, cashier))
+    _try("customers_screen", lambda: CustomersScreen(conn, owner))
+    _try("shifts_employees_screen", lambda: ShiftsEmployeesScreen(conn, owner))
+    _try("inventory_screen", lambda: InventoryScreen(conn, owner))
+    _try("audit_log_screen", lambda: AuditLogScreen(conn, owner))
     _try("supplies_screen", lambda: SuppliesScreen(conn, owner))
     _try("daily_stats_screen_owner", lambda: DailyStatsScreen(conn, owner))
     _try("daily_stats_screen_cashier", lambda: DailyStatsScreen(conn, cashier))
@@ -237,6 +346,34 @@ def main() -> int:
     _try("move_order_dialog", lambda: MoveOrderDialog(conn, ids["busy_order_id"], owner))
     _try("go_live_cleanup_dialog", lambda: GoLiveCleanupDialog(conn, owner, db_path))
     _try("closures_list_dialog", lambda: ClosuresListDialog(conn, owner, db_path))
+
+    from derby.features.expenses.expense_dialog import ExpenseDialog
+    from derby.features.inventory.drawer_dialogs import DepositDialog
+
+    _try("deposit_dialog", lambda: DepositDialog(conn, owner))
+    _try("expense_dialog", lambda: ExpenseDialog(conn, owner))
+    _try("states_gallery", _states_gallery)
+    tab_pages = [
+        ("tab_tables_manage", lambda: TablesScreen(conn, owner), 1),
+        ("tab_ps_manage", lambda: PlaystationScreen(conn, owner), 1),
+        ("tab_menu_addons", lambda: MenuScreen(conn, owner), 1),
+        ("tab_expenses_types", lambda: ExpensesScreen(conn, owner), 1),
+        ("tab_expenses_recurring", lambda: ExpensesScreen(conn, owner), 2),
+        ("tab_inventory_purchases", lambda: InventoryScreen(conn, owner), 1),
+        ("tab_inventory_suppliers", lambda: InventoryScreen(conn, owner), 2),
+        ("tab_shifts_history", lambda: ShiftsEmployeesScreen(conn, owner), 1),
+        ("tab_shifts_attendance", lambda: ShiftsEmployeesScreen(conn, owner), 2),
+        ("tab_shifts_employees", lambda: ShiftsEmployeesScreen(conn, owner), 3),
+        ("tab_shifts_payroll", lambda: ShiftsEmployeesScreen(conn, owner), 4),
+        ("tab_settings_users", lambda: SettingsScreen(conn, owner, db_path), 1),
+        ("tab_settings_updates", lambda: SettingsScreen(conn, owner, db_path), 2),
+        ("tab_settings_backup", lambda: SettingsScreen(conn, owner, db_path), 3),
+        ("tab_settings_extras", lambda: SettingsScreen(conn, owner, db_path), 4),
+        ("tab_settings_about", lambda: SettingsScreen(conn, owner, db_path), 5),
+        ("tab_settings_advanced", lambda: SettingsScreen(conn, owner, db_path), 6),
+    ]
+    for tab_label, factory, tab_index in tab_pages:
+        _try(tab_label, lambda factory=factory, tab_index=tab_index: _tab_page(factory, tab_index))
 
     conn.close()
     empty_conn.close()

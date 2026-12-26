@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import sqlite3
 
+from PySide2.QtCore import Qt
 from PySide2.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -20,9 +22,12 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.empty_state import EmptyState
+from derby.core.components.field import LabeledField
 from derby.core.db import settings_repo, supplies_repo, users_repo
 from derby.core.i18n import ar
 from derby.core.integrations import whatsapp
+from derby.core.theme import tokens
 from derby.core.theme.styled import enable_styled_background
 from derby.core.utils.money import format_egp
 from derby.core.utils.screen_refresh import RefreshOnChangeMixin
@@ -54,60 +59,74 @@ class SuppliesScreen(RefreshOnChangeMixin, QWidget):
         self._init_refresh_on_change()
 
     def _build_ui(self) -> None:
+        # Figma 12 Supplies: 24px padding / 16px gaps; add row of labelled
+        # fields + primary button, search + view filter, the list in a white
+        # card (EmptyState when empty), copy / WhatsApp as two equal buttons.
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.SUPPLIES_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         quick_add_row = QHBoxLayout()
+        quick_add_row.setSpacing(tokens.SPACE_3)
         self._name_input = QLineEdit()
         self._name_input.setPlaceholderText(ar.SUPPLIES_NAME_PLACEHOLDER)
         self._name_input.returnPressed.connect(self._on_add)
-        quick_add_row.addWidget(self._name_input, 2)
+        quick_add_row.addWidget(LabeledField(ar.SUPPLIES_NAME_LABEL, self._name_input, width=0), 2)
         self._quantity_input = QLineEdit()
         self._quantity_input.setPlaceholderText(ar.SUPPLIES_QUANTITY_PLACEHOLDER)
         self._quantity_input.returnPressed.connect(self._on_add)
-        quick_add_row.addWidget(self._quantity_input, 1)
+        quick_add_row.addWidget(LabeledField(ar.SUPPLIES_QUANTITY_LABEL, self._quantity_input, width=0), 1)
         self._priority_input = QComboBox()
         self._priority_input.addItem(ar.SUPPLIES_PRIORITY_NORMAL, supplies_service.PRIORITY_NORMAL)
         self._priority_input.addItem(ar.SUPPLIES_PRIORITY_URGENT, supplies_service.PRIORITY_URGENT)
-        quick_add_row.addWidget(self._priority_input)
+        quick_add_row.addWidget(LabeledField(ar.SUPPLIES_PRIORITY_LABEL, self._priority_input))
         add_button = QPushButton(ar.SUPPLIES_ADD_BUTTON)
         add_button.setProperty("variant", "primary")
         add_button.clicked.connect(self._on_add)
-        quick_add_row.addWidget(add_button)
+        quick_add_row.addWidget(add_button, 0, Qt.AlignBottom)
         layout.addLayout(quick_add_row)
 
         filters_row = QHBoxLayout()
+        filters_row.setSpacing(tokens.SPACE_3)
         self._filter_input = QComboBox()
         self._filter_input.addItem(ar.SUPPLIES_FILTER_NEEDED, _FILTER_NEEDED)
         self._filter_input.addItem(ar.SUPPLIES_FILTER_BOUGHT, _FILTER_BOUGHT)
         self._filter_input.addItem(ar.SUPPLIES_FILTER_ALL, _FILTER_ALL)
         self._filter_input.currentIndexChanged.connect(self.reload)
-        filters_row.addWidget(self._filter_input)
+        filters_row.addWidget(LabeledField(ar.SUPPLIES_VIEW_LABEL, self._filter_input))
         self._search_input = QLineEdit()
         self._search_input.setPlaceholderText(ar.SUPPLIES_SEARCH_PLACEHOLDER)
         self._search_input.textChanged.connect(self.reload)
-        filters_row.addWidget(self._search_input, 1)
+        filters_row.addWidget(LabeledField(ar.SUPPLIES_SEARCH_LABEL, self._search_input, width=0), 1)
         layout.addLayout(filters_row)
 
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._rows_host = QWidget()
         self._rows_layout = QVBoxLayout(self._rows_host)
+        self._rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._rows_layout.setSpacing(tokens.SPACE_3)
         scroll_area.setWidget(self._rows_host)
-        layout.addWidget(scroll_area)
+        layout.addWidget(scroll_area, 1)
 
         actions_row = QHBoxLayout()
-        copy_button = QPushButton(ar.SUPPLIES_COPY_LIST_BUTTON)
-        copy_button.clicked.connect(self._on_copy_list)
-        actions_row.addWidget(copy_button)
+        actions_row.setSpacing(tokens.SPACE_3)
+        # Figma: two equal-width default buttons; WhatsApp at the start edge.
         whatsapp_button = QPushButton(ar.SUPPLIES_SEND_WHATSAPP_BUTTON)
         whatsapp_button.clicked.connect(self._on_send_whatsapp)
-        actions_row.addWidget(whatsapp_button)
+        actions_row.addWidget(whatsapp_button, 1)
+        copy_button = QPushButton(ar.SUPPLIES_COPY_LIST_BUTTON)
+        copy_button.clicked.connect(self._on_copy_list)
+        actions_row.addWidget(copy_button, 1)
         layout.addLayout(actions_row)
 
         self._status_label = QLabel("")
+        self._status_label.setProperty("role", "bodySecondary")
         layout.addWidget(self._status_label)
 
     # --- listing ---------------------------------------------------------
@@ -121,9 +140,11 @@ class SuppliesScreen(RefreshOnChangeMixin, QWidget):
 
         self._clear_layout(self._rows_layout)
         if not supplies:
-            empty_label = QLabel(ar.SUPPLIES_EMPTY_STATE)
-            empty_label.setWordWrap(True)
-            self._rows_layout.addWidget(empty_label)
+            empty_card = QFrame()
+            empty_card.setProperty("variant", "panel")
+            empty_layout = QVBoxLayout(empty_card)
+            empty_layout.addWidget(EmptyState(ar.SUPPLIES_EMPTY_STATE))
+            self._rows_layout.addWidget(empty_card, 1)
         for supply in supplies:
             self._rows_layout.addWidget(self._build_row(supply))
         self._rows_layout.addStretch(1)

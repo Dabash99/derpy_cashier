@@ -7,13 +7,13 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide2.QtCore import Signal
+from PySide2.QtCore import QRectF, QSize, Qt, Signal
+from PySide2.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide2.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -23,13 +23,16 @@ from PySide2.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
-    QScrollArea,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
 from derby.core.db import categories_repo, products_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
+from derby.core.theme.styled import enable_styled_background
 from derby.features.menu import menu_service
 
 _CATEGORY_ID_ROLE = 1000
@@ -90,6 +93,39 @@ class _CategoryDeleteChoiceDialog(QDialog):
         return self._target_combo.currentData()
 
 
+class _ChipDelegate(QStyledItemDelegate):
+    """Draws each category as a Figma Chip (same colors, radius, font and
+    height as the QPushButton chips): selected = amber fill with dark text,
+    otherwise white with a light border. A real QSS chip is not possible
+    for list items (Qt ignores border-radius on ::item)."""
+
+    def paint(self, painter, option, index) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        # 4px each side = the gap between chips (list spacing would also shrink the height)
+        rect = QRectF(option.rect).adjusted(tokens.SPACE_1 + 0.5, 0.5, -tokens.SPACE_1 - 0.5, -0.5)
+        selected = bool(option.state & QStyle.State_Selected)
+        fill = QColor(tokens.PRIMARY_FILL if selected else tokens.SURFACE)
+        border = QColor(tokens.PRIMARY_FILL if selected else tokens.BORDER_PRIMARY)
+        painter.setBrush(fill)
+        painter.setPen(border)
+        painter.drawRoundedRect(rect, tokens.RADIUS_CHIP, tokens.RADIUS_CHIP)
+        painter.setPen(QColor(tokens.TEXT_PRIMARY))
+        font = QFont(option.font)
+        font.setPixelSize(tokens.FONT_SIZE_BODY)
+        font.setWeight(QFont.DemiBold)
+        painter.setFont(font)
+        painter.drawText(option.rect, Qt.AlignCenter, index.data(Qt.DisplayRole) or "")
+        painter.restore()
+
+    def sizeHint(self, option, index) -> QSize:
+        font = QFont(option.font)
+        font.setPixelSize(tokens.FONT_SIZE_BODY)
+        font.setWeight(QFont.DemiBold)
+        text_width = QFontMetrics(font).horizontalAdvance(index.data(Qt.DisplayRole) or "")
+        return QSize(text_width + 2 * tokens.SPACE_4 + 2 * tokens.SPACE_1, tokens.CHIP_HEIGHT)
+
+
 class CategoriesPanel(QWidget):
     selection_changed = Signal(object)  # category_id or None
     categories_changed = Signal()
@@ -103,29 +139,49 @@ class CategoriesPanel(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        # A horizontal strip above the products table: title, the categories as
+        # one scrollable row of chips, and a "manage" toggle that reveals the
+        # add / rename / move / activate / delete controls (unchanged, just
+        # collapsed so the strip stays ~64px tall).
+        self.setProperty("variant", "card")
+        enable_styled_background(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(tokens.SPACE_3, tokens.SPACE_2, tokens.SPACE_3, tokens.SPACE_2)
+        outer.setSpacing(tokens.SPACE_2)
 
+        strip = QHBoxLayout()
+        strip.setSpacing(tokens.SPACE_3)
         title = QLabel(ar.MENU_CATEGORIES_TITLE)
-        title.setProperty("role", "title")
-        layout.addWidget(title)
+        title.setProperty("role", "blockTitle")
+        strip.addWidget(title)
 
         self._list = QListWidget()
+        self._list.setProperty("chips", "true")
+        self._list.setItemDelegate(_ChipDelegate(self._list))
+        self._list.setFlow(QListWidget.LeftToRight)
+        self._list.setWrapping(False)
+        self._list.setSpacing(0)
+        self._list.setFixedHeight(tokens.CHIP_STRIP_HEIGHT)
+        self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._list.setHorizontalScrollMode(QListWidget.ScrollPerPixel)
         self._list.currentItemChanged.connect(self._on_selection_changed)
-        layout.addWidget(self._list, 1)
+        strip.addWidget(self._list, 1)
 
-        # The action rows below (add/rename/move/activate/delete, now six
-        # rows deep with المحذوفة support) can need more height than a
-        # short window leaves this panel -- a plain QVBoxLayout would
-        # otherwise squeeze rows so hard their QSS-styled QLineEdits start
-        # overlapping (see test_ui_sweep's no-overlap check). A scroll
-        # area lets them keep their real size and simply scroll instead.
-        controls_scroll = QScrollArea()
-        controls_scroll.setWidgetResizable(True)
-        controls_scroll.setFrameShape(QFrame.NoFrame)
-        controls_host = QWidget()
-        controls_layout = QVBoxLayout(controls_host)
-        controls_scroll.setWidget(controls_host)
-        layout.addWidget(controls_scroll)
+        self._manage_button = QPushButton(ar.MENU_CATEGORIES_MANAGE_BUTTON)
+        self._manage_button.setProperty("variant", "chip")
+        self._manage_button.setCheckable(True)
+        self._manage_button.toggled.connect(lambda checked: self._controls_frame.setVisible(checked))
+        strip.addWidget(self._manage_button)
+        outer.addLayout(strip)
+
+        self._controls_frame = QWidget()
+        self._controls_frame.setProperty("variant", "plain")
+        self._controls_frame.setVisible(False)
+        controls_layout = QVBoxLayout(self._controls_frame)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.setSpacing(tokens.SPACE_2)
+        outer.addWidget(self._controls_frame)
 
         self._message_label = QLabel("")
         self._message_label.setProperty("role", "error")

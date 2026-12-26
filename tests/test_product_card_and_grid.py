@@ -61,14 +61,14 @@ def test_product_card_with_huge_and_tiny_images_render_at_fixed_card_size(qapp, 
     tiny_image.save(str(tiny_source), "PNG")
     tiny_file = images.save_product_image(tiny_source)
 
-    from derby.features.pos.product_card import CARD_WIDTH, IMAGE_HEIGHT
+    from derby.features.pos.product_card import IMAGE_HEIGHT, IMAGE_WIDTH
 
     for file_name in (huge_file, tiny_file):
         card = ProductCard("منتج", 1000, file_name)
         card.load_image()
         pixmap = card._image_label.pixmap()
         assert not pixmap.isNull()
-        assert pixmap.width() == CARD_WIDTH
+        assert pixmap.width() == IMAGE_WIDTH
         assert pixmap.height() == IMAGE_HEIGHT
 
 

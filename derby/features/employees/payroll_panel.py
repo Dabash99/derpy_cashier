@@ -20,6 +20,7 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import employees_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.money import egp_to_piasters, format_egp
 from derby.core.utils.time_utils import utc_now
@@ -39,6 +40,8 @@ class PayrollPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
         month_row = QHBoxLayout()
         month_row.addWidget(QLabel(ar.PAYROLL_MONTH_LABEL))

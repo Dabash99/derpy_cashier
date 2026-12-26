@@ -1,42 +1,46 @@
-"""A small reusable "stat tile": a label over a big number, styled as a
-card. Used to replace a single long em-dash-separated summary line
-(hard to read, and the first thing to overflow/clip at 1024px) with a
-row of tiles that wraps naturally instead.
+"""Figma StatTile: a small label over a big number on a white card with an
+amber strip and a faint chart watermark. Used on Home and Reports.
 """
 from __future__ import annotations
 
-from PySide2.QtCore import Qt
 from PySide2.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from derby.core.theme.fonts import latin_numeric_font
-from derby.core.theme.styled import enable_styled_background
+from derby.core.components.rtl import align_reading_start
+from derby.core.components.strip_card import StripCard
+from derby.core.theme import icons, tokens
+
+_WATERMARK_SIZE = 64
 
 
-class StatTile(QWidget):
+class StatTile(StripCard):
     def __init__(self, label_text: str, parent: QWidget = None) -> None:
-        super().__init__(parent)
-        self.setProperty("variant", "card")
-        enable_styled_background(self)
+        super().__init__("statTile", parent)
         layout = QVBoxLayout(self)
-
-        self._value_label = QLabel("")
-        self._value_label.setProperty("role", "title")
-        self._value_label.setFont(latin_numeric_font(18, bold=True))
-        self._value_label.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self._value_label)
+        layout.setContentsMargins(tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4)
+        layout.setSpacing(tokens.SPACE_1)
 
         caption = QLabel(label_text)
-        caption.setProperty("role", "subtitle")
-        caption.setAlignment(Qt.AlignCenter)
+        caption.setProperty("role", "tileLabel")
         caption.setWordWrap(True)
+        align_reading_start(caption)
         layout.addWidget(caption)
 
-    def set_value(self, value_text: str, role: str = "title") -> None:
+        self._value_label = QLabel("")
+        self._value_label.setProperty("role", "tileValue")
+        align_reading_start(self._value_label)
+        layout.addWidget(self._value_label)
+        layout.addStretch(1)
+
+        self.set_watermark(icons.icon("chart-watermark", "dark", _WATERMARK_SIZE).pixmap(_WATERMARK_SIZE, _WATERMARK_SIZE))
+
+    def set_value(self, value_text: str, role: str = "tileValue") -> None:
         """`role` lets a tile whose number IS a status (e.g. "آخر نسخة
-        خارجية": سليمة/متأخرة/غير موجودة) recolor itself like any other
-        QLabel[role=...] -- green/amber/red -- instead of always being
-        plain title-colored; every numeric/money tile just keeps the
-        default "title" role."""
+        خارجية": سليمة/متأخرة/غير موجودة) recolor itself with the matching
+        QLabel[role=...] -- "success"/"warning"/"error" -- instead of the
+        plain value style. Callers that still pass the old default "title"
+        get the plain value style too."""
+        if role == "title":
+            role = "tileValue"
         self._value_label.setText(value_text)
         if self._value_label.property("role") != role:
             self._value_label.setProperty("role", role)
