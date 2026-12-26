@@ -9,7 +9,7 @@ from typing import List, Optional
 
 from PySide2.QtCore import QRect, Qt
 from PySide2.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent
-from PySide2.QtWidgets import QToolTip, QWidget
+from PySide2.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from derby.core.theme import tokens
 from derby.core.utils.money import format_egp
@@ -26,8 +26,17 @@ class HourlyBarChart(QWidget):
     def __init__(self, parent: QWidget = None) -> None:
         super().__init__(parent)
         self._values: List[int] = [0] * 24
+        self._highlight_hour: Optional[int] = None
         self.setMouseTracking(True)
-        self.setMinimumHeight(_CHART_HEIGHT + _LABEL_HEIGHT)
+        # Room for the hour labels under the axis (they were clipped).
+        self.setFixedHeight(_CHART_HEIGHT + _LABEL_HEIGHT + 12)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def set_highlight_hour(self, hour: Optional[int]) -> None:
+        """Only this hour (the current one, when viewing today) is drawn
+        in amber; None = no highlight."""
+        self._highlight_hour = hour
+        self.update()
 
     def set_values(self, values: List[int]) -> None:
         self._values = list(values) if values else [0] * 24
@@ -60,13 +69,10 @@ class HourlyBarChart(QWidget):
         painter.setPen(_AXIS_COLOR)
         painter.drawLine(0, _CHART_HEIGHT, self.width(), _CHART_HEIGHT)
 
-        peak_value = max(self._values)
-        peak_hour = self._values.index(peak_value) if peak_value > 0 else -1
-
         for visual_index in range(24):
             hour = self._hour_for_visual_index(visual_index)
             rect = self._bar_rect(visual_index)
-            color = _PEAK_COLOR if hour == peak_hour else _BAR_COLOR
+            color = _PEAK_COLOR if hour == self._highlight_hour else _BAR_COLOR
             painter.fillRect(rect, color)
 
             if hour % _LABEL_EVERY == 0:
@@ -87,6 +93,12 @@ class HourlyBarChart(QWidget):
                 )
                 return
         QToolTip.hideText()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802 -- Qt override
+        # Without this the last hover tooltip stayed on screen after the
+        # mouse left the chart.
+        QToolTip.hideText()
+        super().leaveEvent(event)
 
     def value_for_hour(self, hour: int) -> Optional[int]:
         if 0 <= hour < len(self._values):
