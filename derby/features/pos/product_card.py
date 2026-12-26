@@ -16,20 +16,25 @@ from typing import List, Optional
 
 from PySide2.QtCore import QSize, Qt, Signal
 from PySide2.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPixmap
-from PySide2.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from derby.core.theme import tokens
+from derby.core.components.rtl import align_reading_start
+from derby.core.components.strip_card import StripCard
+from derby.core.theme import icons, tokens
 from derby.core.theme.fonts import CAIRO_FAMILY
-from derby.core.theme.icons import icon_mark_pixmap
-from derby.core.theme.styled import enable_styled_background
 from derby.core.utils.money import format_egp
 from derby.features.menu import images
 
-CARD_WIDTH = 168
-IMAGE_HEIGHT = 126  # 4:3 at CARD_WIDTH
-IMAGE_RADIUS = tokens.RADIUS_LG
+# Figma ProductCard as placed on the POS screen: 134px wide, 12px padding,
+# a 100px-high image well inside it (radius 8 on all corners).
+CARD_WIDTH = 134
+CARD_PADDING = tokens.SPACE_3
+IMAGE_WIDTH = CARD_WIDTH - 2 * CARD_PADDING
+IMAGE_HEIGHT = 100
+IMAGE_RADIUS = tokens.RADIUS_MD
 NAME_MAX_LINES = 2
-NAME_FONT_PIXEL_SIZE = tokens.FONT_SIZE_BODY
+NAME_FONT_PIXEL_SIZE = tokens.FONT_SIZE_SUBTITLE
+_WATERMARK_SIZE = 72
 
 
 def _name_font() -> QFont:
@@ -42,22 +47,16 @@ def _name_font() -> QFont:
     # a visual 3rd line once Qt re-wraps at the real (larger) size.
     font = QFont(CAIRO_FAMILY)
     font.setPixelSize(NAME_FONT_PIXEL_SIZE)
+    font.setWeight(QFont.DemiBold)
     return font
 
 _card_image_cache: "dict[tuple, QPixmap]" = {}
 _CARD_IMAGE_CACHE_MAX_ITEMS = 256
 
 
-def _top_rounded_rect_path(width: int, height: int, radius: int) -> QPainterPath:
-    radius = max(0, min(radius, width // 2, height // 2))
+def _rounded_rect_path(width: int, height: int, radius: int) -> QPainterPath:
     path = QPainterPath()
-    path.moveTo(0, radius)
-    path.arcTo(0, 0, 2 * radius, 2 * radius, 180, -90)
-    path.lineTo(width - radius, 0)
-    path.arcTo(width - 2 * radius, 0, 2 * radius, 2 * radius, 90, -90)
-    path.lineTo(width, height)
-    path.lineTo(0, height)
-    path.closeSubpath()
+    path.addRoundedRect(0, 0, width, height, radius, radius)
     return path
 
 
@@ -73,18 +72,10 @@ def _render_card_image(source: Optional[QPixmap], width: int, height: int, radiu
     result.fill(Qt.transparent)
     painter = QPainter(result)
     painter.setRenderHint(QPainter.Antialiasing)
-    painter.setClipPath(_top_rounded_rect_path(width, height, radius))
+    painter.setClipPath(_rounded_rect_path(width, height, radius))
     if source is None or source.isNull():
-        # AMBER_100 rather than the page's own cream background -- a
-        # pure-cream placeholder was visually indistinguishable from the
-        # page behind it, so a card with no photo looked like a floating
-        # icon instead of an intentional placeholder tile.
-        painter.fillRect(0, 0, width, height, QColor(tokens.AMBER_100))
-        bean = icon_mark_pixmap("mono-black", min(width, height) // 2)
-        if not bean.isNull():
-            bx = (width - bean.width()) // 2
-            by = (height - bean.height()) // 2
-            painter.drawPixmap(bx, by, bean)
+        # Figma: an empty image well is a plain action-light fill.
+        painter.fillRect(0, 0, width, height, QColor(tokens.SURFACE_ACTION_LIGHT))
     else:
         painter.drawPixmap(0, 0, _cover_crop(source, width, height))
     painter.end()
@@ -155,45 +146,44 @@ def wrap_to_lines(text: str, metrics: QFontMetrics, max_width: int, max_lines: i
     return lines or [""]
 
 
-class ProductCard(QFrame):
+class ProductCard(StripCard):
     clicked = Signal()
 
     def __init__(self, name: str, price_piasters: int, image_file: Optional[str] = None, parent: QWidget = None) -> None:
-        super().__init__(parent)
-        self.setProperty("variant", "productCard")
-        enable_styled_background(self)
+        super().__init__("productCard", parent)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedWidth(CARD_WIDTH)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        # 1px border + 11px margin = Figma's 12px padding, so the inner width
+        # is exactly IMAGE_WIDTH (name wrapping is measured against it).
+        inset = CARD_PADDING - 1
+        layout.setContentsMargins(inset, inset, inset, inset)
         layout.setSpacing(tokens.SPACE_2)
 
         self._image_label = QLabel()
-        self._image_label.setFixedSize(CARD_WIDTH, IMAGE_HEIGHT)
+        self._image_label.setFixedSize(IMAGE_WIDTH, IMAGE_HEIGHT)
         self._image_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self._image_label)
 
-        info_layout = QVBoxLayout()
-        info_layout.setContentsMargins(tokens.SPACE_2, 0, tokens.SPACE_2, tokens.SPACE_2)
-        info_layout.setSpacing(tokens.SPACE_1)
-
         self._name_label = QLabel()
-        self._name_label.setAlignment(Qt.AlignCenter)
-        self._name_label.setWordWrap(True)
-        self._name_label.setFont(_name_font())
-        info_layout.addWidget(self._name_label)
+        self._name_label.setProperty("role", "productName")
+        # No QLabel word-wrap: set_name() already wraps to at most two lines
+        # with explicit newlines, and a second wrap on top turned long names
+        # into three.
+        align_reading_start(self._name_label)
+        layout.addWidget(self._name_label)
 
         price_row = QHBoxLayout()
-        price_row.addStretch(1)
+        price_row.setContentsMargins(0, 0, 0, 0)
         self._price_label = QLabel()
         self._price_label.setProperty("variant", "pricePill")
         price_row.addWidget(self._price_label)
         price_row.addStretch(1)
-        info_layout.addLayout(price_row)
-        info_layout.addStretch(1)
+        layout.addLayout(price_row)
+        layout.addStretch(1)
 
-        layout.addLayout(info_layout)
+        self.set_watermark(icons.icon("coffee-01", "dark", _WATERMARK_SIZE).pixmap(_WATERMARK_SIZE, _WATERMARK_SIZE))
 
         self._image_file = image_file
         self._image_loaded = False
@@ -205,7 +195,7 @@ class ProductCard(QFrame):
 
     def set_name(self, name: str) -> None:
         metrics = QFontMetrics(_name_font())
-        max_width = CARD_WIDTH - 2 * tokens.SPACE_2
+        max_width = IMAGE_WIDTH - 4  # small safety margin: QLabel's own wrap must never kick in on top of ours
         lines = wrap_to_lines(name or "", metrics, max_width)
         self._name_label.setText("\n".join(lines))
 
@@ -213,7 +203,7 @@ class ProductCard(QFrame):
         self._price_label.setText(format_egp(price_piasters))
 
     def set_placeholder_image(self) -> None:
-        self._image_label.setPixmap(_get_card_image(None, CARD_WIDTH, IMAGE_HEIGHT, IMAGE_RADIUS))
+        self._image_label.setPixmap(_get_card_image(None, IMAGE_WIDTH, IMAGE_HEIGHT, IMAGE_RADIUS))
         self._image_loaded = False
 
     def load_image(self) -> None:
@@ -225,10 +215,10 @@ class ProductCard(QFrame):
         self._image_loaded = True
         if not self._image_file:
             return
-        self._image_label.setPixmap(_get_card_image(self._image_file, CARD_WIDTH, IMAGE_HEIGHT, IMAGE_RADIUS))
+        self._image_label.setPixmap(_get_card_image(self._image_file, IMAGE_WIDTH, IMAGE_HEIGHT, IMAGE_RADIUS))
 
     def sizeHint(self) -> QSize:  # noqa: N802 -- Qt override
-        return QSize(CARD_WIDTH, IMAGE_HEIGHT + 64)
+        return QSize(CARD_WIDTH, IMAGE_HEIGHT + 2 * CARD_PADDING + 2 * 36 + tokens.SPACE_2)
 
     # --- interaction -----------------------------------------------------
 

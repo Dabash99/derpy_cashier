@@ -29,7 +29,7 @@ from derby.core.db import (
     tables_repo,
 )
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import icons, tokens
 from derby.features.playstation.ps_player_dialogs import PlayerPickDialog
 from derby.features.pos import orders_service
 from derby.features.pos.addon_dialog import AddonDialog
@@ -72,6 +72,7 @@ class PosScreen(QWidget):
 
         self._stack = QStackedWidget()
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self._stack)
 
         self._chooser_page = self._build_chooser_page()
@@ -87,7 +88,11 @@ class PosScreen(QWidget):
     def _build_chooser_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(QLabel(ar.POS_TITLE))
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
+        title = QLabel(ar.POS_TITLE)
+        title.setProperty("role", "pageTitle")
+        layout.addWidget(title)
 
         self._chooser_grid = QGridLayout()
         layout.addLayout(self._chooser_grid)
@@ -181,7 +186,10 @@ class PosScreen(QWidget):
 
     def _build_working_page(self):
         page = QWidget()
+        # Figma 06 POS: 24px page padding, 16px between header and body.
         outer = QVBoxLayout(page)
+        outer.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        outer.setSpacing(tokens.SPACE_4)
 
         # Order matters under RTL: Qt mirrors a QHBoxLayout so the widget
         # added first lands at the right/start edge. The back ARROW is
@@ -193,6 +201,7 @@ class PosScreen(QWidget):
         # side of the right-hand button group, "رجوع" last (least
         # prominent, a plain exit action).
         header = QHBoxLayout()
+        header.setSpacing(tokens.SPACE_3)
 
         # Icon-only, square ("iconSquare" variant -- stylesheet.py pins
         # width to the same control-height token as its height, so it
@@ -210,7 +219,7 @@ class PosScreen(QWidget):
         header.addWidget(self._back_arrow_button)
 
         order_label = QLabel("")
-        order_label.setProperty("role", "title")
+        order_label.setProperty("role", "pageTitle")
         header.addWidget(order_label)
         header.addStretch(1)
 
@@ -229,17 +238,21 @@ class PosScreen(QWidget):
         header.addWidget(back_button)
         outer.addLayout(header)
 
+        # Products first = right edge in RTL; the fixed-width cart lands on
+        # the left, as in the design.
         body = QHBoxLayout()
+        body.setSpacing(tokens.SPACE_4)
         product_grid = ProductGrid(self._conn)
         product_grid.product_clicked.connect(self._on_product_clicked)
-        body.addWidget(product_grid, 2)
+        body.addWidget(product_grid, 1)
 
         cart_panel = CartPanel(self._conn, order_id=0, user=self._user)
         cart_panel.discount_requested.connect(self._on_discount_requested)
+        cart_panel.pay_requested.connect(self._on_pay_requested)
         cart_panel.pay_allowed_changed.connect(self._pay_button.setEnabled)
-        body.addWidget(cart_panel, 1)
+        body.addWidget(cart_panel)
 
-        outer.addLayout(body)
+        outer.addLayout(body, 1)
         return page, order_label, product_grid, cart_panel
 
     def open_order(self, order_id: int, came_from: Optional[str] = None) -> None:

@@ -3,8 +3,6 @@ action button. Replaces the old multi-line alerts card.
 """
 from __future__ import annotations
 
-from typing import Optional
-
 from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from derby.core.components.rtl import align_reading_start
@@ -30,14 +28,26 @@ class Banner(QWidget):
         self._label.setWordWrap(True)
         align_reading_start(self._label)
         self._layout.addWidget(self._label, 1)
-        self._button: Optional[QPushButton] = None
 
-    def set_action(self, text: str, callback) -> QPushButton:
-        """Adds the small action button (e.g. "عرض"). It sits at the
-        reading-end edge, away from the message."""
+    def add_action(self, text: str, callback, kind: str = "default") -> QPushButton:
+        """Adds a small button at the reading-end side, after the message.
+        `kind` is "default", "primary" or "danger" (the Figma button types)."""
         button = QPushButton(text)
-        button.setProperty("size", "sm")
+        button.setProperty("compact", "true")
+        if kind == "primary":
+            button.setProperty("variant", "primary")
+        elif kind == "danger":
+            button.setProperty("variant", "danger")
         button.clicked.connect(lambda _checked=False: callback())
         self._layout.addWidget(button)
-        self._button = button
         return button
+
+    def set_action(self, text: str, callback) -> QPushButton:
+        return self.add_action(text, callback)
+
+    def add_status_label(self) -> QLabel:
+        """A small text slot after the buttons (e.g. "تم فتح واتساب")."""
+        label = QLabel("")
+        label.setProperty("role", "bannerText")
+        self._layout.addWidget(label)
+        return label

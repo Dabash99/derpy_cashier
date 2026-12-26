@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from PySide2.QtCore import QRect, Qt, QTimer, Signal
 from PySide2.QtWidgets import (
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLineEdit,
@@ -24,11 +25,11 @@ from PySide2.QtWidgets import (
 
 from derby.core.db import categories_repo, products_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.features.menu.arabic_search import filter_products_by_search
 from derby.features.pos.product_card import CARD_WIDTH, ProductCard
 
-_MIN_COLUMNS = 3
-_MAX_COLUMNS = 5
+_MIN_COLUMNS = 1
 _DEFAULT_COLUMNS = 4
 _GRID_SPACING = 12
 _REVEAL_LOOKAHEAD_PX = 200
@@ -67,6 +68,8 @@ class ProductGrid(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
         self._search_input = QLineEdit()
         self._search_input.setPlaceholderText(ar.POS_SEARCH_PLACEHOLDER)
@@ -75,15 +78,19 @@ class ProductGrid(QWidget):
 
         self._chips_scroll = QScrollArea()
         self._chips_scroll.setWidgetResizable(True)
+        self._chips_scroll.setFrameShape(QFrame.NoFrame)
         self._chips_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._chips_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         chips_host = QWidget()
         self._chips_layout = QHBoxLayout(chips_host)
+        self._chips_layout.setContentsMargins(0, 0, 0, 0)
+        self._chips_layout.setSpacing(tokens.SPACE_2)
         self._chips_scroll.setWidget(chips_host)
         layout.addWidget(self._chips_scroll)
 
         self._scroll_area = QScrollArea()
         self._scroll_area.setWidgetResizable(True)
+        self._scroll_area.setFrameShape(QFrame.NoFrame)
         self._grid_host = QWidget()
         # setWidgetResizable(True) stretches _grid_host to the viewport's
         # full height whenever the content is shorter than it -- without
@@ -173,7 +180,7 @@ class ProductGrid(QWidget):
         if viewport_width <= 0:
             return _DEFAULT_COLUMNS
         columns = viewport_width // card_slot_width
-        return max(_MIN_COLUMNS, min(_MAX_COLUMNS, columns)) or _DEFAULT_COLUMNS
+        return max(_MIN_COLUMNS, columns)
 
     def _reload_products(self) -> None:
         self._clear_layout(self._grid_layout)
@@ -187,15 +194,24 @@ class ProductGrid(QWidget):
             row, col = divmod(index, self._columns)
             card = ProductCard(product["name_ar"], product["price_piasters"], product["image_file"])
             card.clicked.connect(lambda _checked=False, pid=product["id"]: self.product_clicked.emit(pid))
-            self._grid_layout.addWidget(card, row, col)
+            self._grid_layout.addWidget(card, row, col, Qt.AlignTop)
             self._cards.append(card)
+        self._pin_columns()
 
         QTimer.singleShot(0, self._reveal_visible_cards)
 
     def _relayout_cards(self) -> None:
         for index, card in enumerate(self._cards):
             row, col = divmod(index, self._columns)
-            self._grid_layout.addWidget(card, row, col)
+            self._grid_layout.addWidget(card, row, col, Qt.AlignTop)
+        self._pin_columns()
+
+    def _pin_columns(self) -> None:
+        """Fixed-width cards pack at the reading-start edge (Figma's
+        flex-wrap row): a stretchy extra column soaks up the leftover width
+        instead of QGridLayout spreading it between the cards."""
+        for column in range(self._columns + 8):
+            self._grid_layout.setColumnStretch(column, 1 if column == self._columns else 0)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 -- Qt override
         super().resizeEvent(event)

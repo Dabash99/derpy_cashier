@@ -186,3 +186,9 @@ SIDEBAR_PADDING_Y = 24
 SIDEBAR_ITEM_HEIGHT = 44
 SIDEBAR_ITEM_GAP = 0
 ICON_SIZE = 24
+
+# Chips and price pills are 32px high. Qt draws a rounded box wrongly when
+# border-radius exceeds half the height (the 999 "full" radius from Figma
+# turns into square corners), so QSS uses half the height instead.
+CHIP_HEIGHT = 32
+RADIUS_CHIP = CHIP_HEIGHT // 2

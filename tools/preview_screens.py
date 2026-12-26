@@ -179,6 +179,12 @@ def _save(widget, name: str, size=(1100, 720)) -> None:
     widget.close()
 
 
+def _pos_working_page(conn, user, ids):
+    screen = PosScreen(conn, user)
+    screen.open_order(ids["busy_order_id"])
+    return screen
+
+
 def _try(label: str, build_fn) -> None:
     if not _wanted(label):
         return
@@ -244,6 +250,7 @@ def main() -> int:
     _try_shell_chrome("shell_owner", conn, owner, db_path)
     _try_shell_chrome("shell_cashier", conn, cashier, db_path)
     _try("pos_screen", lambda: PosScreen(conn, cashier))
+    _try("pos_working", lambda: _pos_working_page(conn, cashier, ids))
     _try("tables_screen", lambda: TablesScreen(conn, owner))
     _try("playstation_screen", lambda: PlaystationScreen(conn, owner))
     _try("menu_screen", lambda: MenuScreen(conn, owner["id"]))

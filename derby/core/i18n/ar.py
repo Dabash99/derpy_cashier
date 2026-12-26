@@ -269,13 +269,14 @@ MENU_CATEGORY_MOVE_NAME_CONFLICT_MESSAGE = "تعذّر النقل: المنتج 
 # --- Cashier (POS) screen ----------------------------------------------------
 POS_TITLE = "الكاشير"
 POS_SEARCH_PLACEHOLDER = "بحث بالاسم..."
-POS_CART_TITLE = "السلة"
+POS_CART_TITLE = "الطلب الحالي"
 POS_SUBTOTAL_LABEL = "الإجمالي الفرعي"
 POS_DISCOUNT_LABEL = "الخصم"
 POS_TOTAL_LABEL = "الإجمالي"
 POS_DISCOUNT_BUTTON = "خصم"
 POS_REMOVE_DISCOUNT_BUTTON = "إزالة الخصم"
 POS_PAY_BUTTON = "دفع"
+POS_PAY_AMOUNT_BUTTON = "دفع {total}"
 POS_CANCEL_ORDER_BUTTON = "إلغاء الطلب"
 POS_BACK_TO_TABLES_BUTTON = "رجوع للترابيزات"
 # Tooltip/accessible name for the compact square icon-only "back" button

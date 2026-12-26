@@ -296,7 +296,7 @@ def build_stylesheet() -> str:
     QLabel[variant="chip"] {{
         background-color: {surface};
         border: 1px solid {border_primary};
-        border-radius: {radius_pill}px;
+        border-radius: {radius_chip}px;
         padding: {space_1}px {space_4}px;
     }}
 
@@ -355,7 +355,7 @@ def build_stylesheet() -> str:
         background-color: {surface};
         color: {text_primary};
         border: 1px solid {border_primary};
-        border-radius: {radius_pill}px;
+        border-radius: {radius_chip}px;
         padding: 0px {space_4}px;
         min-height: 32px;
         max-height: 32px;
@@ -426,9 +426,10 @@ def build_stylesheet() -> str:
 
     /* ---- Cashier product cards (Phase 10) ------------------------------ */
 
+    /* Figma ProductCard: radius 12, strip + watermark painted by StripCard. */
     QFrame[variant="productCard"] {{
         background-color: {surface};
-        border: 1px solid {surface_border};
+        border: 1px solid {border_primary};
         border-radius: {radius_lg}px;
     }}
 
@@ -437,14 +438,40 @@ def build_stylesheet() -> str:
     }}
 
     QFrame[variant="productCard"][pressed="true"] {{
-        border: 2px solid {amber_500};
+        border: 1px solid {amber_500};
+        background-color: {surface_action_light};
     }}
 
-    QLabel[variant="pricePill"] {{
+    QFrame[variant="productCard"] QLabel {{
+        background-color: transparent;
+    }}
+
+    QLabel[role="productName"] {{
+        font-size: {font_size_subtitle}px;
+        font-weight: 600;
+    }}
+
+    QFrame[variant="productCard"] QLabel[variant="pricePill"] {{
         background-color: {primary_fill};
         color: {primary_text};
-        border-radius: {radius_pill}px;
-        padding: 2px {space_3}px;
+        border-radius: {radius_chip}px;
+        padding: {space_1}px {space_3}px;
+        font-size: {font_size_body}px;
+        font-weight: 700;
+    }}
+
+    /* A bare row container that must show its card, not the page color. */
+    QWidget[variant="plain"] {{
+        background: transparent;
+    }}
+
+    QLabel[role="cartLine"] {{
+        font-size: {font_size_body}px;
+        font-weight: 500;
+    }}
+
+    QLabel[role="cartTotal"] {{
+        font-size: {font_size_title_large}px;
         font-weight: 700;
     }}
 
@@ -467,10 +494,14 @@ def build_stylesheet() -> str:
     }}
 
     /* Small button inside banners/rows (not a Figma size; keeps a banner at 48px). */
-    QPushButton[size="sm"] {{
-        min-height: 28px;
+    QPushButton[compact="true"] {{
+        min-height: 26px;
         padding: 0px {space_3}px;
         font-size: {font_size_small}px;
+    }}
+
+    QPushButton[compact="true"]:focus {{
+        padding: 0px {space_3_less}px;
     }}
 
     /* ---- Scrollbars: thin, rounded, no arrow buttons ------------------ */
@@ -497,7 +528,7 @@ def build_stylesheet() -> str:
         background: none;
     }}
 
-    QScrollArea {{
+    QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{
         background: transparent;
         border: none;
     }}
@@ -801,7 +832,7 @@ def build_stylesheet() -> str:
         radius_sm=tokens.RADIUS_SM,
         radius_md=tokens.RADIUS_MD,
         radius_lg=tokens.RADIUS_LG,
-        radius_pill=tokens.RADIUS_PILL,
+        radius_chip=tokens.RADIUS_CHIP,
         space_1=tokens.SPACE_1,
         space_2=tokens.SPACE_2,
         space_3=tokens.SPACE_3,
