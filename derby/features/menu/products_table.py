@@ -125,8 +125,13 @@ class ProductsTable(QWidget):
         self._table.setRowCount(len(self._products))
         for row, product in enumerate(self._products):
             self._table.setItem(row, _COLUMN_IMAGE, centered_item(""))
-            self._table.setItem(row, _COLUMN_NAME_AR, right_item(product["name_ar"]))
-            self._table.setItem(row, _COLUMN_NAME_EN, right_item(product["name_en"] or ""))
+            # Narrow columns elide long names with "…", so the full name is a tooltip.
+            name_ar_item = right_item(product["name_ar"])
+            name_ar_item.setToolTip(product["name_ar"])
+            self._table.setItem(row, _COLUMN_NAME_AR, name_ar_item)
+            name_en_item = right_item(product["name_en"] or "")
+            name_en_item.setToolTip(product["name_en"] or "")
+            self._table.setItem(row, _COLUMN_NAME_EN, name_en_item)
             self._table.setItem(row, _COLUMN_PRICE, centered_item(format_egp(product["price_piasters"])))
             status_text = ar.USERS_INACTIVE_LABEL if not product["is_active"] else ar.USERS_ACTIVE_LABEL
             self._table.setItem(row, _COLUMN_STATUS, centered_item(status_text))

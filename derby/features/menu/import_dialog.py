@@ -142,6 +142,8 @@ class ImportDialog(QDialog):
         layout.addWidget(self._status_label)
 
         self._import_button = QPushButton(ar.MENU_CSV_IMPORT_CONFIRM_BUTTON)
+
+        self._import_button.setProperty("variant", "primary")
         self._import_button.setEnabled(False)
         self._import_button.clicked.connect(self._on_start_import)
         layout.addWidget(self._import_button)

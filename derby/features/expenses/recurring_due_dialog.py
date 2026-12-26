@@ -66,6 +66,8 @@ class RecurringDueDialog(QDialog):
         error_label.setProperty("role", "error")
 
         confirm_button = QPushButton(ar.RECURRING_DUE_CONFIRM_BUTTON)
+
+        confirm_button.setProperty("variant", "primary")
         confirm_button.clicked.connect(
             lambda _checked=False, t=template, inp=amount_input, err=error_label: self._on_confirm(t, inp, err)
         )

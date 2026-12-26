@@ -45,3 +45,23 @@ P/New inventory item, P/Lock confirm, the other eight C/ screens (structure
 checked from metadata), the other T/U tab pages, Reports monthly/custom.
 Toast and LoadingSkeleton are intentionally not wired into any flow.
 Suite: 1349 passed, 1 skipped; ruff clean.
+
+## Follow-up (after 051c1e1)
+* Every dialog confirm/save/close button is Primary (amber), with or without a
+  cancel button: explicit `variant=primary` on the plain-button dialogs
+  (expense save, recurring confirm, CSV import, PS adjust-start, PS prepaid
+  confirm, discount apply, the OK/close buttons of the viewer dialogs) and the
+  dialog filter does it for `QDialogButtonBox` accept-role buttons. Destructive
+  confirms (restore, refund, go-live cleanup) stay danger on purpose.
+* Menu product names (Arabic and English columns) carry the full name as a tooltip.
+
+## Not compared against a Figma screenshot
+* Pop-ups: P/Add product, P/Cancel invoice, P/New inventory item, P/Lock confirm.
+* Cashier screens: C/Home, C/POS (compared earlier), C/PlayStation, C/Sales log,
+  C/Drawer, C/Supplies, C/Customers, C/Shifts (structure checked from metadata only).
+* Tab pages: T/Shifts (history, attendance, employees, payroll), T/Settings
+  (updates, backup/closing, discounts/alerts, about, advanced), U/Reports
+  (monthly, custom), U/Expenses (types, recurring), U/Inventory (purchases,
+  suppliers), U/Menu add-ons, U/PlayStation and U/Tables management.
+* Takeaway/EmptyOrder were compared against C/Tables only.
+Suite: 1349 passed, 1 skipped; ruff clean.

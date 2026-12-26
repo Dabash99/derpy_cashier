@@ -52,6 +52,8 @@ class PsAdjustStartDialog(QDialog):
         layout.addWidget(self._error_label)
 
         save_button = QPushButton(ar.PS_ADJUST_START_BUTTON)
+
+        save_button.setProperty("variant", "primary")
         save_button.clicked.connect(self._on_save)
         layout.addWidget(save_button)
 

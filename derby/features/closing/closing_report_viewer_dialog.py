@@ -18,5 +18,7 @@ class ClosingReportViewerDialog(QDialog):
         layout.addWidget(self._text_edit)
 
         close_button = QPushButton(ar.GENERIC_OK)
+
+        close_button.setProperty("variant", "primary")
         close_button.clicked.connect(self.accept)
         layout.addWidget(close_button)

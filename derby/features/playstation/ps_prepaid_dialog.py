@@ -103,6 +103,8 @@ class PsPrepaidDialog(QDialog):
         layout.addWidget(self._error_label)
 
         confirm_button = QPushButton(ar.PS_PREPAID_CONFIRM_BUTTON)
+
+        confirm_button.setProperty("variant", "primary")
         confirm_button.clicked.connect(self._on_confirm)
         layout.addWidget(confirm_button)
 

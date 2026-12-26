@@ -79,6 +79,8 @@ class DiscountDialog(QDialog):
         layout.addWidget(self._error_label)
 
         apply_button = QPushButton(ar.DISCOUNT_APPLY_BUTTON)
+
+        apply_button.setProperty("variant", "primary")
         apply_button.clicked.connect(self._on_apply)
         layout.addWidget(apply_button)
 
