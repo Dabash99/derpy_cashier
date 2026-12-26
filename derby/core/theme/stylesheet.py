@@ -1024,6 +1024,15 @@ def build_stylesheet() -> str:
         border-bottom: 1px solid {border_subtle};
     }}
 
+    /* Dense tables (menu products): 8px instead of 16px per side. */
+    QTableWidget[compactCells="true"]::item {{
+        padding: 0px {space_2}px;
+    }}
+
+    QTableWidget[compactCells="true"] QHeaderView::section {{
+        padding: 0px {space_2}px;
+    }}
+
     QTableWidget::item:selected, QTableView::item:selected {{
         background-color: {surface_secondary};
         color: {text_primary};

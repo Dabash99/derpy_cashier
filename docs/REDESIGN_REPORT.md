@@ -109,3 +109,7 @@ Before/after screenshots are in `build/preview/` (`*_before.png`, `*_after.png`;
    two; the three lists are equal cards in one row; scrollbar gap added.
    Test change: `test_ui_sweep` now ignores labels clipped out by a scroll area
    that ends above the window edge (visibleRegion), needed by the sticky bar.
+
+## Menu products table -- column widths from the data
+Widths are now computed, not guessed: names = longest real name (QFontMetrics, 14px font) + 8px cell padding x2 + 16px extra (Arabic 178px, English 184px for "آيس أمريكان كوفي حليب" / "Iced American Coffee Milk"); actions = measured dense buttons (edit + longest toggle + confirm price + delete) + 3 gaps + margins = 326px. Everything is fixed and recomputed on resize / data change; image and review shrink to 64px first.
+At 1366x768 (with the sidebar) the table has 820px and needs 984px, so a horizontal scrollbar remains (164px short); names and actions were NOT reduced. Ways to close the gap (not done, need a decision): fold the review badge into the status column (-64px) and/or move the categories card above the table (+256px).

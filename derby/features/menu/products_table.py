@@ -6,7 +6,7 @@ cache -- a 106-row menu should never have to decode 106 images at once.
 from __future__ import annotations
 
 from PySide2.QtCore import QSize, Qt, QTimer, Signal
-from PySide2.QtGui import QBrush, QColor, QIcon, QPainter, QPainterPath, QPixmap
+from PySide2.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPixmap
 from PySide2.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -34,6 +34,15 @@ _COLUMN_ACTIONS = 6
 _THUMB_SIZE = 44
 _THUMB_RADIUS = 8
 _ROW_HEIGHT = 56
+_NAME_FONT_PX = 14  # one step under the 15px body text
+_CELL_PADDING = 2 * tokens.SPACE_2  # this table uses compact cells (8px per side), see QSS compactCells
+_NAME_EXTRA_PADDING = tokens.SPACE_4  # room beyond the text (16px, inside the 16-24px asked for)
+_ACTION_SPACING = tokens.SPACE_2
+_ACTION_MARGIN = tokens.SPACE_2
+_IMAGE_WIDTH = 84
+_REVIEW_WIDTH = 80
+_COMPACT_IMAGE_WIDTH = 64
+_COMPACT_REVIEW_WIDTH = 64
 
 
 def _rounded_thumbnail(pixmap: QPixmap = None) -> QPixmap:
@@ -68,6 +77,7 @@ class ProductsTable(QWidget):
         self._products = []
         self._loaded_rows = set()
         self._archived_mode = False
+        self.required_width = 0
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -87,13 +97,14 @@ class ProductsTable(QWidget):
                 ar.MENU_COLUMN_ACTIONS,
             ]
         )
+        self._table.setProperty("compactCells", "true")
         self._table.setIconSize(QSize(_THUMB_SIZE, _THUMB_SIZE))
         self._table.setEditTriggers(QTableWidget.NoEditTriggers)
         self._table.setSelectionBehavior(QTableWidget.SelectRows)
         configure_table(
             self._table,
-            stretch_columns=(_COLUMN_NAME_AR, _COLUMN_NAME_EN),
-            fixed_widths={_COLUMN_IMAGE: 84, _COLUMN_PRICE: 96, _COLUMN_STATUS: 72, _COLUMN_REVIEW: 80, _COLUMN_ACTIONS: 270},
+            stretch_columns=(),  # widths are computed from the data, see _apply_column_widths
+            fixed_widths={_COLUMN_IMAGE: _IMAGE_WIDTH, _COLUMN_PRICE: 96, _COLUMN_STATUS: 72, _COLUMN_REVIEW: _REVIEW_WIDTH, _COLUMN_ACTIONS: 270},
         )
         # Same height for every row, whatever buttons it has.
         self._table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
@@ -157,9 +168,11 @@ class ProductsTable(QWidget):
             self._table.setItem(row, _COLUMN_IMAGE, placeholder_item)
             # Narrow columns elide long names with "…", so the full name is a tooltip.
             name_ar_item = right_item(product["name_ar"])
+            name_ar_item.setFont(self._name_font())
             name_ar_item.setToolTip(product["name_ar"])
             self._table.setItem(row, _COLUMN_NAME_AR, name_ar_item)
             name_en_item = right_item(product["name_en"] or "")
+            name_en_item.setFont(self._name_font())
             name_en_item.setToolTip(product["name_en"] or "")
             self._table.setItem(row, _COLUMN_NAME_EN, name_en_item)
             self._table.setItem(row, _COLUMN_PRICE, centered_item(format_egp(product["price_piasters"])))
@@ -167,7 +180,70 @@ class ProductsTable(QWidget):
             self._table.setItem(row, _COLUMN_STATUS, centered_item(status_text))
             review_text = ar.MENU_NEEDS_REVIEW_BADGE if product["needs_price_review"] else ""
             self._table.setItem(row, _COLUMN_REVIEW, centered_item(review_text))
+        self._apply_column_widths()
         QTimer.singleShot(0, self._load_visible_thumbnails)
+
+    def _name_font(self) -> QFont:
+        font = QFont(self._table.font())
+        font.setPixelSize(_NAME_FONT_PX)
+        return font
+
+    def _actions_column_width(self) -> int:
+        """Widest row = edit + toggle (the longer of its two labels) + confirm
+        price + delete, measured from real dense buttons so it follows the
+        font and the QSS padding; fixed, with the same gaps between buttons."""
+        probe_texts = [
+            ar.MENU_PRODUCT_EDIT_BUTTON,
+            max((ar.MENU_PRODUCT_DEACTIVATE_BUTTON, ar.MENU_PRODUCT_REACTIVATE_BUTTON), key=len),
+            ar.MENU_PRODUCT_CONFIRM_PRICE_BUTTON,
+            ar.MENU_DELETE_BUTTON,
+        ]
+        widths = []
+        for text in probe_texts:
+            probe = QPushButton(text)  # never shown, never parented
+            probe.setProperty("dense", "true")
+            probe.ensurePolished()
+            widths.append(probe.sizeHint().width())
+        return sum(widths) + _ACTION_SPACING * (len(widths) - 1) + 2 * _ACTION_MARGIN
+
+    def _name_column_widths(self):
+        metrics = QFontMetrics(self._name_font())
+        longest_ar = max((metrics.horizontalAdvance(p["name_ar"]) for p in self._products), default=0)
+        longest_en = max((metrics.horizontalAdvance(p["name_en"] or "") for p in self._products), default=0)
+        header_metrics = QFontMetrics(self._table.horizontalHeader().font())
+        header_ar = header_metrics.horizontalAdvance(ar.MENU_COLUMN_NAME_AR)
+        header_en = header_metrics.horizontalAdvance(ar.MENU_COLUMN_NAME_EN)
+        return (
+            max(longest_ar, header_ar) + _CELL_PADDING + _NAME_EXTRA_PADDING,
+            max(longest_en, header_en) + _CELL_PADDING + _NAME_EXTRA_PADDING,
+        )
+
+    def _apply_column_widths(self) -> None:
+        """Names never go under their longest entry, actions never under the
+        4-button row. If the sum is wider than the table, the image and
+        review columns shrink first; any spare room goes to the Arabic name."""
+        actions = self._actions_column_width()
+        name_ar_width, name_en_width = self._name_column_widths()
+        price, status = 96, 72
+        image, review = _IMAGE_WIDTH, _REVIEW_WIDTH
+        available = self._table.viewport().width() or self.width()
+        fixed_total = actions + price + status + name_ar_width + name_en_width
+        if available and fixed_total + image + review > available:
+            image, review = _COMPACT_IMAGE_WIDTH, _COMPACT_REVIEW_WIDTH
+        spare = max(0, available - (fixed_total + image + review)) if available else 0
+        widths = {
+            _COLUMN_IMAGE: image, _COLUMN_NAME_AR: name_ar_width + spare, _COLUMN_NAME_EN: name_en_width,
+            _COLUMN_PRICE: price, _COLUMN_STATUS: status, _COLUMN_REVIEW: review, _COLUMN_ACTIONS: actions,
+        }
+        header = self._table.horizontalHeader()
+        for column, width in widths.items():
+            header.setSectionResizeMode(column, QHeaderView.Fixed)
+            self._table.setColumnWidth(column, width)
+        self.required_width = fixed_total + image + review
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 -- Qt override
+        super().resizeEvent(event)
+        self._apply_column_widths()
 
     def _load_visible_thumbnails(self) -> None:
         row_count = self._table.rowCount()
