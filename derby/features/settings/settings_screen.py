@@ -7,9 +7,10 @@ import sqlite3
 from pathlib import Path
 
 from PySide2.QtCore import Qt
-from PySide2.QtWidgets import QLabel, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QFrame, QLabel, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.tab_bar import configure_tab_widget
 from derby.features.closing.backup_closing_panel import BackupClosingPanel
 from derby.features.dashboard.alerts_settings_panel import AlertsSettingsPanel
@@ -50,9 +51,11 @@ class SettingsScreen(QWidget):
     def __init__(self, conn: sqlite3.Connection, user: sqlite3.Row, db_path: Path, parent: QWidget = None) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, 0)
+        layout.setSpacing(tokens.SPACE_4)
 
         title = QLabel(ar.SETTINGS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         tabs = QTabWidget()
@@ -77,6 +80,7 @@ class SettingsScreen(QWidget):
         general_scroll_area = QScrollArea()
         general_scroll_area.setWidgetResizable(True)
         general_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        general_scroll_area.setFrameShape(QFrame.NoFrame)
         general_scroll_area.setWidget(self._general_form)
 
         tabs.addTab(general_scroll_area, ar.SETTINGS_TAB_GENERAL)
@@ -86,4 +90,4 @@ class SettingsScreen(QWidget):
         tabs.addTab(self._extras_panel, ar.SETTINGS_TAB_EXTRAS)
         tabs.addTab(AboutPanel(), ar.SETTINGS_TAB_ABOUT)
         tabs.addTab(self._advanced_tools_panel, ar.SETTINGS_TAB_ADVANCED)
-        layout.addWidget(tabs)
+        layout.addWidget(tabs, 1)

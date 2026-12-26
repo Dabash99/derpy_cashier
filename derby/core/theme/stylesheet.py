@@ -45,6 +45,7 @@ def build_stylesheet() -> str:
 
     QCheckBox, QRadioButton {{
         min-height: {control_height_default}px;
+        background-color: transparent;
     }}
 
     /* Figma Button: 40px, radius 8, Label-1 SemiBold. Every variant keeps a
@@ -198,6 +199,36 @@ def build_stylesheet() -> str:
         image: url({combo_arrow});
         width: {icon_size}px;
         height: {icon_size}px;
+    }}
+
+    /* SpinBox steppers: Figma has no spinner; keep them but as quiet
+       arrow icons (arrow-down-01, flipped for up) instead of Qt's boxes. */
+    QSpinBox::up-button, QDoubleSpinBox::up-button {{
+        subcontrol-origin: border;
+        subcontrol-position: top left;
+        width: {icon_size}px;
+        border: none;
+        background: transparent;
+    }}
+
+    QSpinBox::down-button, QDoubleSpinBox::down-button {{
+        subcontrol-origin: border;
+        subcontrol-position: bottom left;
+        width: {icon_size}px;
+        border: none;
+        background: transparent;
+    }}
+
+    QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+        image: url({spin_up});
+        width: 16px;
+        height: 16px;
+    }}
+
+    QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+        image: url({combo_arrow});
+        width: 16px;
+        height: 16px;
     }}
 
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
@@ -418,6 +449,27 @@ def build_stylesheet() -> str:
         background-color: {primary_fill};
         color: {primary_text};
         border: 1px solid {primary_fill};
+    }}
+
+    /* Figma Checkbox: 20px box, 1.5px border, radius 4; checked = action
+       fill with a check mark. */
+    QCheckBox::indicator {{
+        width: 17px;
+        height: 17px;
+        background-color: {surface};
+        border: 1.5px solid {border_primary};
+        border-radius: {radius_sm}px;
+    }}
+
+    QCheckBox::indicator:checked {{
+        background-color: {primary_fill};
+        border-color: {primary_fill};
+        image: url({check_mark});
+    }}
+
+    QCheckBox::indicator:disabled {{
+        background-color: {disabled_fill};
+        border-color: {border_secondary};
     }}
 
     /* A checkable filter drawn as a Figma Chip (menu "show inactive"). */
@@ -1006,6 +1058,8 @@ def build_stylesheet() -> str:
         amber_300=tokens.AMBER_300,
         amber_500=tokens.AMBER_500,
         header_min_height=40,
+        spin_up=resource_path("assets", "brand", "icons", "arrow-up-01-dark-24-1x.png").as_posix(),
+        check_mark=resource_path("assets", "brand", "icons", "check-mark-dark-16-1x.png").as_posix(),
         # QSS min-height is the content box: subtract the 1px border (2px when focused).
         btn_content=tokens.CONTROL_HEIGHT_DEFAULT - 2,
         btn_content_focus=tokens.CONTROL_HEIGHT_DEFAULT - 4,

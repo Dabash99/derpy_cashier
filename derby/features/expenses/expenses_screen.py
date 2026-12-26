@@ -22,8 +22,10 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import expense_categories_repo, expenses_repo
 from derby.core.i18n import ar
+from derby.core.theme import tokens
 from derby.core.theme.tab_bar import configure_tab_widget
 from derby.core.theme.table_style import centered_item, configure_table, right_item
 from derby.core.utils.money import format_egp, piasters_to_plain_text
@@ -59,9 +61,12 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
         self.check_recurring_due()
 
     def _build_ui(self) -> None:
+        # Figma 06 Expenses: 24px padding / 16px gaps, page title, tabs.
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        layout.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.EXPENSES_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         layout.addWidget(title)
 
         tabs = QTabWidget()
@@ -72,22 +77,23 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
         tabs.addTab(self._categories_panel, ar.EXPENSE_CATEGORIES_TITLE)
         self._recurring_panel = RecurringManagementPanel(self._conn, self._user)
         tabs.addTab(self._recurring_panel, ar.RECURRING_TITLE)
-        layout.addWidget(tabs)
+        layout.addWidget(tabs, 1)
 
     def _build_list_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_4)
 
         filters_row = QHBoxLayout()
-        filters_row.addWidget(QLabel(ar.EXPENSES_MONTH_LABEL))
+        filters_row.setSpacing(tokens.SPACE_3)
         self._month_input = QLineEdit(expenses_service.today_business_date(self._conn).strftime("%Y-%m"))
         self._month_input.editingFinished.connect(self.reload)
-        filters_row.addWidget(self._month_input)
+        filters_row.addWidget(LabeledField(ar.EXPENSES_MONTH_LABEL, self._month_input, width=0), 1)
 
-        filters_row.addWidget(QLabel(ar.EXPENSES_CATEGORY_FILTER_LABEL))
         self._category_filter = QComboBox()
         self._category_filter.currentIndexChanged.connect(self.reload)
-        filters_row.addWidget(self._category_filter)
+        filters_row.addWidget(LabeledField(ar.EXPENSES_CATEGORY_FILTER_LABEL, self._category_filter, width=0), 1)
         layout.addLayout(filters_row)
 
         self._table = QTableWidget(0, 6)
@@ -102,12 +108,19 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
         configure_table(
             self._table,
             stretch_columns=(1, 2),  # category, description
-            fixed_widths={0: 100, 3: 110, 4: 90, 5: 90},
+            fixed_widths={0: 130, 3: 130, 4: 100, 5: 100},
         )
-        layout.addWidget(self._table)
+        layout.addWidget(self._table, 1)
 
+        # Figma: the month total at the reading-start edge, then the four
+        # actions (add is primary).
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(tokens.SPACE_3)
+        self._totals_label = QLabel("")
+        self._totals_label.setProperty("role", "blockTitle")
+        actions_row.addWidget(self._totals_label)
         add_button = QPushButton(ar.EXPENSES_ADD_BUTTON)
+        add_button.setProperty("variant", "primary")
         add_button.clicked.connect(self._on_add)
         actions_row.addWidget(add_button)
         void_replace_button = QPushButton(ar.EXPENSES_VOID_REPLACE_BUTTON)
@@ -119,11 +132,8 @@ class ExpensesScreen(RefreshOnChangeMixin, QWidget):
         recurring_button = QPushButton(ar.EXPENSES_RECURRING_BUTTON)
         recurring_button.clicked.connect(lambda: self.check_recurring_due(force=True))
         actions_row.addWidget(recurring_button)
+        actions_row.addStretch(1)
         layout.addLayout(actions_row)
-
-        self._totals_label = QLabel("")
-        self._totals_label.setWordWrap(True)
-        layout.addWidget(self._totals_label)
 
         self._export_panel = ExportPanel(lambda: "مصروفات_{0}".format(self._month_input.text().strip()))
         self._export_panel.set_exporters(

@@ -21,6 +21,7 @@ from typing import List
 from PySide2.QtCore import Qt
 from PySide2.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -31,9 +32,10 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.field import LabeledField
 from derby.core.db import settings_repo
 from derby.core.i18n import ar
-from derby.core.theme import icons
+from derby.core.theme import icons, tokens
 from derby.core.theme.stat_tile import StatTile
 from derby.core.theme.styled import enable_styled_background
 from derby.core.theme.tab_bar import configure_tab_widget
@@ -89,9 +91,13 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
         self._init_refresh_on_change()
 
     def _build_ui(self) -> None:
+        # Figma 15 Reports: 24px padding / 16px gaps; the date field(s) live
+        # in the tab page as labelled inputs.
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6, tokens.SPACE_6)
+        outer.setSpacing(tokens.SPACE_4)
         title = QLabel(ar.REPORTS_TITLE)
-        title.setProperty("role", "title")
+        title.setProperty("role", "pageTitle")
         outer.addWidget(title)
 
         self._tabs = QTabWidget()
@@ -110,6 +116,9 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content_host = QWidget()
         content_layout = QVBoxLayout(content_host)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(tokens.SPACE_4)
+        scroll_area.setFrameShape(QFrame.NoFrame)
         scroll_area.setWidget(content_host)
         outer.addWidget(scroll_area, 1)
 
@@ -157,7 +166,7 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
         )
 
         profit_title = QLabel(ar.REPORTS_TAB_PROFIT)
-        profit_title.setProperty("role", "title")
+        profit_title.setProperty("role", "sectionTitle")
         content_layout.addWidget(profit_title)
         content_layout.addLayout(self._build_profit_stat_tiles())
         self._top_by_profit_section = self._add_section(
@@ -191,6 +200,7 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
 
     def _build_primary_stat_tiles(self) -> QHBoxLayout:
         row = QHBoxLayout()
+        row.setSpacing(tokens.SPACE_3)
         self._tile_net_sales = StatTile(ar.REPORTS_SUMMARY_NET_SALES)
         self._tile_discounts = StatTile(ar.REPORTS_SUMMARY_DISCOUNTS)
         self._tile_invoice_count = StatTile(ar.REPORTS_SUMMARY_INVOICE_COUNT)
@@ -205,6 +215,7 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
 
     def _build_secondary_stat_tiles(self) -> QHBoxLayout:
         row = QHBoxLayout()
+        row.setSpacing(tokens.SPACE_3)
         self._tile_expenses = StatTile(ar.REPORTS_SUMMARY_EXPENSES)
         self._tile_profit = StatTile(ar.REPORTS_SUMMARY_PROFIT)
         row.addWidget(self._tile_expenses)
@@ -214,6 +225,7 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
 
     def _build_profit_stat_tiles(self) -> QHBoxLayout:
         row = QHBoxLayout()
+        row.setSpacing(tokens.SPACE_3)
         self._tile_cogs = StatTile(ar.PROFIT_COGS_LABEL)
         self._tile_gross_profit = StatTile(ar.PROFIT_GROSS_LABEL)
         self._tile_operating_expenses = StatTile(ar.PROFIT_OPERATING_EXPENSES_LABEL)
@@ -231,7 +243,7 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
     def _add_section(self, content_layout: QVBoxLayout, title_text: str, headers, extra_header_widget: QWidget = None) -> _TableSection:
         header_row = QHBoxLayout()
         label = QLabel(title_text)
-        label.setProperty("role", "subtitle")
+        label.setProperty("role", "blockTitle")
         header_row.addWidget(label)
         header_row.addStretch(1)
         if extra_header_widget is not None:
@@ -261,33 +273,33 @@ class ReportsScreen(RefreshOnChangeMixin, QWidget):
     def _build_daily_tab(self) -> QWidget:
         tab = QWidget()
         layout = QHBoxLayout(tab)
-        layout.addWidget(QLabel(ar.REPORTS_DATE_LABEL))
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
         self._daily_input = QLineEdit(report_service.today_business_date(self._conn).isoformat())
         self._daily_input.editingFinished.connect(self.reload)
-        layout.addWidget(self._daily_input)
+        layout.addWidget(LabeledField(ar.REPORTS_DATE_LABEL, self._daily_input, width=0))
         return tab
 
     def _build_monthly_tab(self) -> QWidget:
         tab = QWidget()
         layout = QHBoxLayout(tab)
-        layout.addWidget(QLabel(ar.REPORTS_MONTH_LABEL))
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
         self._monthly_input = QLineEdit(report_service.today_business_date(self._conn).strftime("%Y-%m"))
         self._monthly_input.editingFinished.connect(self.reload)
-        layout.addWidget(self._monthly_input)
+        layout.addWidget(LabeledField(ar.REPORTS_MONTH_LABEL, self._monthly_input, width=0))
         return tab
 
     def _build_custom_tab(self) -> QWidget:
         tab = QWidget()
         layout = QHBoxLayout(tab)
+        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
         today_iso = report_service.today_business_date(self._conn).isoformat()
-        layout.addWidget(QLabel(ar.REPORTS_FROM_LABEL))
         self._custom_from_input = QLineEdit(today_iso)
         self._custom_from_input.editingFinished.connect(self.reload)
-        layout.addWidget(self._custom_from_input)
-        layout.addWidget(QLabel(ar.REPORTS_TO_LABEL))
+        layout.addWidget(LabeledField(ar.REPORTS_FROM_LABEL, self._custom_from_input, width=0), 1)
         self._custom_to_input = QLineEdit(today_iso)
         self._custom_to_input.editingFinished.connect(self.reload)
-        layout.addWidget(self._custom_to_input)
+        layout.addWidget(LabeledField(ar.REPORTS_TO_LABEL, self._custom_to_input, width=0), 1)
         return tab
 
     def current_range(self):
