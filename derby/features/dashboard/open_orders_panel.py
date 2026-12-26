@@ -21,7 +21,6 @@ from typing import List, Optional
 
 from PySide2.QtCore import Qt, QTimer, Signal
 from PySide2.QtWidgets import (
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -30,11 +29,12 @@ from PySide2.QtWidgets import (
     QWidget,
 )
 
+from derby.core.components.badge import Badge
+from derby.core.components.rtl import align_reading_start
+from derby.core.components.strip_card import StripCard
 from derby.core.i18n import ar
 from derby.core.theme import tokens
-from derby.core.theme.fonts import numeric_font
 from derby.core.theme.icons import icon, icon_mark_pixmap
-from derby.core.theme.styled import enable_styled_background
 from derby.core.utils import error_log
 from derby.core.utils.money import format_egp
 from derby.features.dashboard import open_orders_service
@@ -42,13 +42,15 @@ from derby.features.dashboard.open_orders_service import OpenOrderCard
 
 _REFRESH_INTERVAL_MS = 5_000
 _TICK_INTERVAL_MS = 1_000
-_MAX_GRID_COLUMNS = 4
-_CARD_MIN_WIDTH = 200
+_CARD_WIDTH = 220      # Figma OpenOrderCard
+_CARD_GAP = 16
+_WATERMARK_SIZE = 72
 
-_KIND_ICON_NAME = {
-    open_orders_service.KIND_TABLE: "tables",
-    open_orders_service.KIND_PLAYSTATION: "playstation",
-    open_orders_service.KIND_TAKEAWAY: "cashier",
+# Watermark glyph per kind (Figma: table / game controller / package box).
+_KIND_WATERMARK = {
+    open_orders_service.KIND_TABLE: "dining-table",
+    open_orders_service.KIND_PLAYSTATION: "game-controller",
+    open_orders_service.KIND_TAKEAWAY: "package",
 }
 
 FILTER_ALL = "all"
@@ -63,16 +65,14 @@ def _format_elapsed(total_seconds: int) -> str:
     return "{0:02d}:{1:02d}:{2:02d}".format(hours, minutes, seconds)
 
 
-class _OpenOrderCardWidget(QFrame):
+class _OpenOrderCardWidget(StripCard):
     clicked = Signal(int)
     prepaid_clicked = Signal()
 
     def __init__(self, parent: QWidget = None) -> None:
-        super().__init__(parent)
-        self.setProperty("variant", "openOrderCard")
-        enable_styled_background(self)
+        super().__init__("openOrderCard", parent)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(_CARD_MIN_WIDTH, 120)
+        self.setFixedWidth(_CARD_WIDTH)
         self._order_id: Optional[int] = None
         self._is_prepaid = False
         self._base_prepaid_remaining = 0
@@ -83,40 +83,43 @@ class _OpenOrderCardWidget(QFrame):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4, tokens.SPACE_4)
+        layout.setSpacing(tokens.SPACE_1)
 
-        header_row = QHBoxLayout()
-        self._icon_label = QLabel()
-        header_row.addWidget(self._icon_label)
         self._name_label = QLabel("")
-        self._name_label.setProperty("role", "title")
-        header_row.addWidget(self._name_label)
-        header_row.addStretch(1)
-        layout.addLayout(header_row)
+        self._name_label.setProperty("role", "cardName")
+        align_reading_start(self._name_label)
+        layout.addWidget(self._name_label)
 
         self._elapsed_label = QLabel("")
-        self._elapsed_label.setFont(numeric_font(tokens.FONT_SIZE_SUBTITLE, bold=True))
+        self._elapsed_label.setProperty("role", "cardTimer")
+        align_reading_start(self._elapsed_label)
         layout.addWidget(self._elapsed_label)
 
-        self._mode_label = QLabel("")
-        self._mode_label.setProperty("variant", "badge")
+        self._mode_label = Badge("")
         self._mode_label.setVisible(False)
-        layout.addWidget(self._mode_label)
+        layout.addWidget(self._mode_label, 0, Qt.AlignRight | Qt.AlignAbsolute)
 
         self._total_label = QLabel("")
+        self._total_label.setProperty("role", "cardPrice")
+        align_reading_start(self._total_label)
         layout.addWidget(self._total_label)
 
         self._items_label = QLabel("")
-        self._items_label.setProperty("role", "subtitle")
+        self._items_label.setProperty("role", "cardMeta")
+        align_reading_start(self._items_label)
         layout.addWidget(self._items_label)
 
         self._opened_by_label = QLabel("")
-        self._opened_by_label.setProperty("role", "subtitle")
+        self._opened_by_label.setProperty("role", "cardMeta")
         self._opened_by_label.setVisible(False)
+        align_reading_start(self._opened_by_label)
         layout.addWidget(self._opened_by_label)
 
     def set_data(self, card: OpenOrderCard) -> None:
         self._order_id = card.order_id
-        self._icon_label.setPixmap(icon(_KIND_ICON_NAME.get(card.kind, "tables")).pixmap(20, 20))
+        watermark_name = _KIND_WATERMARK.get(card.kind, "dining-table")
+        self.set_watermark(icon(watermark_name, "dark", _WATERMARK_SIZE).pixmap(_WATERMARK_SIZE, _WATERMARK_SIZE))
         self._name_label.setText(card.name)
 
         self.setProperty("kind", card.kind)
@@ -124,6 +127,8 @@ class _OpenOrderCardWidget(QFrame):
         self.setProperty("stale", "true" if is_stale else "false")
         self.style().unpolish(self)
         self.style().polish(self)
+        # Strip: amber normally, dark amber when the order has been open too long.
+        self.set_strip_color(tokens.WARNING if is_stale else tokens.AMBER_500)
 
         self._is_prepaid = card.is_prepaid
         self._base_prepaid_remaining = card.prepaid_remaining_seconds
@@ -133,7 +138,7 @@ class _OpenOrderCardWidget(QFrame):
         self._render_elapsed()
 
         if card.ps_mode_label:
-            self._mode_label.setText(card.ps_mode_label)
+            self._mode_label.set_text(card.ps_mode_label)
             self._mode_label.setVisible(True)
         else:
             self._mode_label.setVisible(False)
@@ -203,12 +208,18 @@ class OpenOrdersPanel(QWidget):
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(tokens.SPACE_3)
 
+        # Figma OrdersHeader: title first (right edge in RTL), then the
+        # filter chips, الكل nearest the title.
+        header_row = QHBoxLayout()
+        header_row.setSpacing(tokens.SPACE_2)
         self._header_label = QLabel("")
-        self._header_label.setProperty("role", "subtitle")
-        layout.addWidget(self._header_label)
+        self._header_label.setProperty("role", "sectionTitle")
+        header_row.addWidget(self._header_label)
+        header_row.addSpacing(tokens.SPACE_2)
 
-        chips_row = QHBoxLayout()
         self._chip_buttons = {}
         for value, label_text in (
             (FILTER_ALL, ar.DASHBOARD_OPEN_ORDERS_FILTER_ALL),
@@ -218,14 +229,16 @@ class OpenOrdersPanel(QWidget):
             button = QPushButton(label_text)
             button.setProperty("variant", "chip")
             button.clicked.connect(lambda _checked=False, v=value: self._on_filter(v))
-            chips_row.addWidget(button)
+            header_row.addWidget(button)
             self._chip_buttons[value] = button
-        chips_row.addStretch(1)
-        layout.addLayout(chips_row)
+        header_row.addStretch(1)
+        layout.addLayout(header_row)
         self._update_chip_styles()
 
         self._grid_host = QWidget()
         self._grid_layout = QGridLayout(self._grid_host)
+        self._grid_layout.setContentsMargins(0, 0, 0, 0)
+        self._grid_layout.setSpacing(_CARD_GAP)
         layout.addWidget(self._grid_host)
 
         self._empty_container = QWidget()
@@ -241,11 +254,10 @@ class OpenOrdersPanel(QWidget):
         layout.addWidget(self._empty_container)
 
     def _columns(self) -> int:
-        """Cards per row that fit at their minimum width (1-4) -- a fixed 4
-        squeezed the cards below readable width on a 1024px screen."""
-        spacing = self._grid_layout.spacing()
-        width = max(self.width(), _CARD_MIN_WIDTH)
-        return max(1, min(_MAX_GRID_COLUMNS, (width + spacing) // (_CARD_MIN_WIDTH + spacing)))
+        """Fixed-width (220px) cards wrapping like Figma's flex-wrap row:
+        as many per row as fit, starting from the reading-start edge."""
+        width = max(self.width(), _CARD_WIDTH)
+        return max(1, (width + _CARD_GAP) // (_CARD_WIDTH + _CARD_GAP))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 -- Qt override
         super().resizeEvent(event)
@@ -338,9 +350,15 @@ class OpenOrdersPanel(QWidget):
             widget.clicked.connect(self.order_opened.emit)
             widget.prepaid_clicked.connect(lambda: self.navigate_requested.emit("playstation"))
             row, col = divmod(index, self._columns())
-            self._grid_layout.addWidget(widget, row, col)
+            self._grid_layout.addWidget(widget, row, col, Qt.AlignTop)
             if card_data.is_estimated_total or card_data.is_prepaid:
                 self._running_ps_widgets.append(widget)
 
+        # A trailing stretch column keeps the cards packed at the start edge
+        # when the last row is not full.
+        filler_column = self._columns()
+        self._grid_layout.setColumnStretch(filler_column, 1)
+        for column in range(filler_column):
+            self._grid_layout.setColumnStretch(column, 0)
         self._rendered_columns = self._columns()
         self._update_tick_timer_state()

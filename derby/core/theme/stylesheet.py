@@ -243,6 +243,56 @@ def build_stylesheet() -> str:
         font-weight: 600;
     }}
 
+    /* Figma text styles used by the Home / card components. */
+    QLabel[role="pageTitle"] {{
+        font-size: {font_size_display}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="sectionTitle"] {{
+        font-size: {font_size_subtitle}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="tileLabel"] {{
+        color: {text_secondary};
+        font-size: {font_size_small}px;
+        font-weight: 500;
+    }}
+
+    QLabel[role="tileValue"],
+    QFrame[variant="statTile"] QLabel[role="success"],
+    QFrame[variant="statTile"] QLabel[role="warning"],
+    QFrame[variant="statTile"] QLabel[role="error"] {{
+        font-size: {font_size_title_large}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="cardName"] {{
+        font-size: {font_size_subtitle}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="cardTimer"] {{
+        font-size: {font_size_title}px;
+        font-weight: 700;
+    }}
+
+    QLabel[role="cardPrice"] {{
+        font-size: {font_size_body}px;
+        font-weight: 600;
+    }}
+
+    QLabel[role="cardMeta"] {{
+        color: {text_secondary};
+        font-size: {font_size_small}px;
+    }}
+
+    QLabel[role="bannerText"] {{
+        font-size: {font_size_body}px;
+        font-weight: 600;
+    }}
+
     QLabel[variant="chip"] {{
         background-color: {surface};
         border: 1px solid {border_primary};
@@ -276,6 +326,28 @@ def build_stylesheet() -> str:
         background-color: {surface_secondary};
         color: {text_secondary};
     }}
+
+    /* Badge component (components/badge.py): box + label, tinted by tone. */
+    QFrame[variant="badgeBox"] {{
+        background-color: {surface_action_light};
+        border: none;
+        border-radius: {radius_sm}px;
+    }}
+
+    QFrame[variant="badgeBox"][tone="success"] {{ background-color: {surface_success}; }}
+    QFrame[variant="badgeBox"][tone="danger"] {{ background-color: {surface_error}; }}
+    QFrame[variant="badgeBox"][tone="neutral"] {{ background-color: {surface_secondary}; }}
+
+    QLabel[role="badgeText"] {{
+        background-color: transparent;
+        color: {text_primary};
+        font-size: {font_size_caption}px;
+        font-weight: 600;
+    }}
+
+    QLabel[role="badgeText"][tone="success"] {{ color: {text_success}; }}
+    QLabel[role="badgeText"][tone="danger"] {{ color: {text_error}; }}
+    QLabel[role="badgeText"][tone="neutral"] {{ color: {text_secondary}; }}
 
     /* ---- Chips (Figma Chip: 32px pill, Label-2 SemiBold) -------------- */
 
@@ -317,29 +389,39 @@ def build_stylesheet() -> str:
         border: 2px solid {danger};
     }}
 
-    /* ---- Home screen: open-order cards (Phase 10) ---------------------- */
+    /* ---- StripCard family (Figma StatTile / OpenOrderCard) -------------
+       Background + border here; the 6px strip and the watermark are
+       painted by components/strip_card.py. */
 
+    QFrame[variant="statTile"] {{
+        background-color: {surface};
+        border: 1px solid {border_primary};
+        border-radius: {radius_lg}px;
+    }}
+
+    QFrame[variant="statTile"] QLabel, QFrame[variant="openOrderCard"] QLabel {{
+        background-color: transparent;
+    }}
+
+    /* Figma OpenOrderCard: 1px border, 4px on the right (reading-start)
+       edge. PlayStation cards use the action color; an order open for too
+       long ("stale") turns action-light with an inverse border. */
     QFrame[variant="openOrderCard"] {{
         background-color: {surface};
-        border: 1px solid {surface_border};
-        border-right: 4px solid {surface_border};
+        border: 1px solid {border_primary};
+        border-right: 4px solid {border_primary};
         border-radius: {radius_lg}px;
     }}
 
     QFrame[variant="openOrderCard"][kind="playstation"] {{
+        border: 1px solid {amber_500};
         border-right: 4px solid {amber_500};
     }}
 
-    QFrame[variant="openOrderCard"][kind="table"] {{
-        border-right: 4px solid {jet_black};
-    }}
-
-    QFrame[variant="openOrderCard"][kind="takeaway"] {{
-        border-right: 4px solid {black_300};
-    }}
-
     QFrame[variant="openOrderCard"][stale="true"] {{
-        background-color: {amber_100};
+        background-color: {surface_action_light};
+        border: 1px solid {border_inverse};
+        border-right: 4px solid {border_inverse};
     }}
 
     /* ---- Cashier product cards (Phase 10) ------------------------------ */
@@ -366,11 +448,58 @@ def build_stylesheet() -> str:
         font-weight: 700;
     }}
 
-    /* Figma Banner: warning fill, 2px amber bottom edge, radius 8. */
+    /* Figma Banner: 48px, warning fill, 2px amber bottom edge, radius 8.
+       tone="error" swaps to the error fill. */
     QWidget[variant="banner"] {{
         background-color: {surface_warning};
         border-bottom: 2px solid {amber_300};
         border-radius: {radius_md}px;
+        min-height: 48px;
+    }}
+
+    QWidget[variant="banner"][tone="error"] {{
+        background-color: {surface_error};
+        border-bottom: 2px solid {danger};
+    }}
+
+    QWidget[variant="banner"] QLabel {{
+        background-color: transparent;
+    }}
+
+    /* Small button inside banners/rows (not a Figma size; keeps a banner at 48px). */
+    QPushButton[size="sm"] {{
+        min-height: 28px;
+        padding: 0px {space_3}px;
+        font-size: {font_size_small}px;
+    }}
+
+    /* ---- Scrollbars: thin, rounded, no arrow buttons ------------------ */
+
+    QScrollBar:vertical {{
+        background: transparent;
+        width: {space_2}px;
+        margin: 0px;
+    }}
+
+    QScrollBar::handle:vertical {{
+        background: {border_primary};
+        border-radius: {radius_sm}px;
+        min-height: {control_height_default}px;
+    }}
+
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0px;
+        border: none;
+        background: none;
+    }}
+
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+        background: none;
+    }}
+
+    QScrollArea {{
+        background: transparent;
+        border: none;
     }}
 
     /* ---- Sidebar / header -------------------------------------------- */
@@ -609,9 +738,13 @@ def build_stylesheet() -> str:
     """.format(
         font=FONT_FAMILY,
         font_size_body=tokens.FONT_SIZE_BODY,
+        font_size_small=tokens.FONT_SIZE_SMALL,
         font_size_title=tokens.FONT_SIZE_TITLE,
         font_size_caption=tokens.FONT_SIZE_CAPTION,
         radius_xl=tokens.RADIUS_XL,
+        font_size_display=tokens.FONT_SIZE_DISPLAY,
+        font_size_title_large=tokens.FONT_SIZE_TITLE_LARGE,
+        border_inverse=tokens.BORDER_INVERSE,
         sidebar_item_height=tokens.SIDEBAR_ITEM_HEIGHT,
         keypad_w=tokens.KEYPAD_KEY_WIDTH - 2,
         keypad_h=tokens.KEYPAD_KEY_HEIGHT - 2,
@@ -642,8 +775,6 @@ def build_stylesheet() -> str:
         background=tokens.BACKGROUND,
         surface=tokens.SURFACE,
         surface_border=tokens.SURFACE_BORDER,
-        jet_black=tokens.JET_BLACK,
-        black_300=tokens.BLACK_300,
         amber_100=tokens.AMBER_100,
         amber_300=tokens.AMBER_300,
         amber_500=tokens.AMBER_500,

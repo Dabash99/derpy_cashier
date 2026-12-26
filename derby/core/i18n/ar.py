@@ -668,7 +668,7 @@ REPORTS_PS_MATCH_TOTAL_LABEL = (
 )
 
 # --- Daily stats dashboard (إحصائيات اليوم) ----------------------------------
-DASHBOARD_TITLE = "إحصائيات اليوم"
+DASHBOARD_TITLE = "الرئيسية"
 DASHBOARD_PREV_DAY_BUTTON = "اليوم السابق"
 DASHBOARD_NEXT_DAY_BUTTON = "اليوم التالي"
 DASHBOARD_TODAY_BADGE = "اليوم"

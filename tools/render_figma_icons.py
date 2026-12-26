@@ -15,7 +15,7 @@ frame) scaled by canvas/24 and centred -- the same inset the Figma "Icon"
 frame uses -- so non-square glyphs are never stretched.
 
 Usage:
-    .venv\\Scripts\\python.exe tools\\render_figma_icons.py [--variants a,b] [name ...]
+    .venv\\Scripts\\python.exe tools\\render_figma_icons.py [--variants a,b] [--sizes n,m] [name ...]
 """
 from __future__ import annotations
 
@@ -41,6 +41,8 @@ OUT_DIR = PROJECT_ROOT / "assets" / "brand" / "icons"
 
 SIZES = (20, 24)
 FIGMA_ICON_FRAME = 24.0
+# A "-watermark" SVG is exported at its final size inside Figma's 62.7px box.
+WATERMARK_FRAME = 62.7
 
 # variant name -> color (all from tokens). "dark"/"light" keep the names the
 # existing icons.icon() callers already use.
@@ -77,11 +79,11 @@ def recolor(svg_text: str, color: str) -> str:
 FLIP_SUFFIX = ".flipv"
 
 
-def render(svg_text: str, size: int, flip_vertical: bool = False) -> QImage:
+def render(svg_text: str, size: int, flip_vertical: bool = False, frame: float = FIGMA_ICON_FRAME) -> QImage:
     renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
     image = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
-    scale = size / FIGMA_ICON_FRAME
+    scale = size / frame
     natural = renderer.viewBoxF().size()
     width = natural.width() * scale
     height = natural.height() * scale
@@ -98,8 +100,12 @@ def render(svg_text: str, size: int, flip_vertical: bool = False) -> QImage:
 def main(argv) -> int:
     _app = QApplication.instance() or QApplication([])
     variants = list(DEFAULT_VARIANTS)
-    if argv and argv[0] == "--variants":
-        variants = argv[1].split(",")
+    sizes = SIZES
+    while argv and argv[0] in ("--variants", "--sizes"):
+        if argv[0] == "--variants":
+            variants = argv[1].split(",")
+        else:
+            sizes = tuple(int(item) for item in argv[1].split(","))
         argv = argv[2:]
     unknown = [v for v in variants if v not in VARIANTS]
     if unknown:
@@ -122,10 +128,10 @@ def main(argv) -> int:
         for variant in variants:
             color = VARIANTS[variant]
             tinted = recolor(source, color)
-            for size in SIZES:
+            for size in sizes:
                 for label, scale in (("1x", 1), ("2x", 2)):
                     path = OUT_DIR / "{0}-{1}-{2}-{3}.png".format(name, variant, size, label)
-                    render(tinted, size * scale, flip).save(str(path), "PNG")
+                    render(tinted, size * scale, flip, WATERMARK_FRAME if name.endswith("-watermark") else FIGMA_ICON_FRAME).save(str(path), "PNG")
                     count += 1
     print("wrote {0} PNGs for {1} icons".format(count, len(names)))
     return 0
