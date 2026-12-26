@@ -33,12 +33,28 @@ updates" button. See the [English summary](#english-summary) below.
 ## لقطات من البرنامج
 
 <!--
-  لقطات إضافية يمكن وضعها تحت docs/ui/ وإضافتها هنا بنفس الطريقة.
+  اللقطات تحت docs/screenshots/ وتتولّد ببيانات تجريبية وهمية بالأمر:
+  .venv\Scripts\python.exe tools\preview_screens.py
+  (الناتج في build/preview/ — انسخ منه اللقطات المطلوبة).
 -->
 
-| الشاشة الرئيسية | شاشة المنيو |
+| الشاشة الرئيسية | الكاشير |
 |---|---|
-| ![الشاشة الرئيسية](docs/ui/phase10_home.png) | ![كروت المنيو](docs/ui/phase10_menu_cards.png) |
+| ![الشاشة الرئيسية](docs/screenshots/home.png) | ![الكاشير](docs/screenshots/pos.png) |
+
+| الترابيزات | البلاي ستيشن |
+|---|---|
+| ![الترابيزات](docs/screenshots/tables.png) | ![البلاي ستيشن](docs/screenshots/playstation.png) |
+
+| المخزون | التقارير |
+|---|---|
+| ![المخزون](docs/screenshots/inventory.png) | ![التقارير](docs/screenshots/reports.png) |
+
+| تسجيل الدخول | النسخ الاحتياطي |
+|---|---|
+| ![تسجيل الدخول](docs/screenshots/login.png) | ![النسخ الاحتياطي](docs/screenshots/backup.png) |
+
+> اللقطات ببيانات تجريبية وهمية، وليست من بيانات حقيقية.
 
 ## المميزات
 
