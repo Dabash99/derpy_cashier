@@ -34,7 +34,7 @@ from derby.core.theme.stat_tile import StatTile
 from derby.core.theme.styled import enable_styled_background
 from derby.core.utils import error_log
 from derby.core.utils.money import format_egp
-from derby.core.utils.time_utils import utc_now
+from derby.core.utils.time_utils import to_cairo, utc_now
 from derby.features.auth import permissions
 from derby.features.closing import backup_service
 from derby.features.dashboard import daily_stats_service
@@ -61,7 +61,9 @@ def _build_bar_row(label_text: str, value_text: str, fraction: float, accent: bo
     layout stretch factors (not a fixed pixel width, so it stays correct
     at any container width), and the value. No QtCharts, no animation."""
     row = QWidget()
+    row.setProperty("variant", "plain")
     layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
     layout.addWidget(QLabel(label_text))
 
     track = QWidget()
@@ -195,7 +197,7 @@ class DailyStatsScreen(QWidget):
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(0, 0, 0, tokens.SPACE_6)
+        content_layout.setContentsMargins(0, 0, tokens.SPACE_2, tokens.SPACE_6)
         content_layout.setSpacing(tokens.SPACE_5)
         scroll_area.setWidget(content)
         outer.addWidget(scroll_area, 1)
@@ -265,29 +267,32 @@ class DailyStatsScreen(QWidget):
         charts_layout.setSpacing(tokens.SPACE_3)
         content_layout.addWidget(self._charts_container)
 
-        hourly_title = QLabel(ar.DASHBOARD_HOURLY_SALES_TITLE)
-        hourly_title.setProperty("role", "sectionTitle")
-        charts_layout.addWidget(hourly_title)
+        hourly_card, hourly_layout = self._chart_card(ar.DASHBOARD_HOURLY_SALES_TITLE)
         self._hourly_chart = HourlyBarChart()
-        charts_layout.addWidget(self._hourly_chart)
+        hourly_layout.addWidget(self._hourly_chart)
+        charts_layout.addWidget(hourly_card)
 
-        top_items_title = QLabel(ar.DASHBOARD_TOP_ITEMS_TITLE)
-        top_items_title.setProperty("role", "sectionTitle")
-        charts_layout.addWidget(top_items_title)
+        # Top items / by category / PlayStation vs cafe: three equal cards.
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(tokens.SPACE_4)
+        top_card, top_layout = self._chart_card(ar.DASHBOARD_TOP_ITEMS_TITLE)
         self._top_items_layout = QVBoxLayout()
-        charts_layout.addLayout(self._top_items_layout)
-
-        category_title = QLabel(ar.DASHBOARD_CATEGORY_SPLIT_TITLE)
-        category_title.setProperty("role", "sectionTitle")
-        charts_layout.addWidget(category_title)
+        self._top_items_layout.setSpacing(tokens.SPACE_2)
+        top_layout.addLayout(self._top_items_layout)
+        top_layout.addStretch(1)
+        category_card, category_layout = self._chart_card(ar.DASHBOARD_CATEGORY_SPLIT_TITLE)
         self._category_layout = QVBoxLayout()
-        charts_layout.addLayout(self._category_layout)
-
-        ps_vs_cafe_title = QLabel(ar.DASHBOARD_PS_VS_CAFE_TITLE)
-        ps_vs_cafe_title.setProperty("role", "sectionTitle")
-        charts_layout.addWidget(ps_vs_cafe_title)
+        self._category_layout.setSpacing(tokens.SPACE_2)
+        category_layout.addLayout(self._category_layout)
+        category_layout.addStretch(1)
+        ps_card, ps_layout = self._chart_card(ar.DASHBOARD_PS_VS_CAFE_TITLE)
         self._ps_vs_cafe_layout = QVBoxLayout()
-        charts_layout.addLayout(self._ps_vs_cafe_layout)
+        self._ps_vs_cafe_layout.setSpacing(tokens.SPACE_2)
+        ps_layout.addLayout(self._ps_vs_cafe_layout)
+        ps_layout.addStretch(1)
+        for card in (top_card, category_card, ps_card):
+            cards_row.addWidget(card, 1)
+        charts_layout.addLayout(cards_row)
 
         # The Figma Home hides the vs-yesterday / vs-last-week delta rows.
         # They are still computed (daily_stats_service and its tests are
@@ -309,6 +314,19 @@ class DailyStatsScreen(QWidget):
         content_layout.addWidget(self._empty_state_label)
 
         content_layout.addStretch(1)
+
+    @staticmethod
+    def _chart_card(title_text: str):
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        layout = QVBoxLayout(card)
+        inset = tokens.SPACE_4 - 1
+        layout.setContentsMargins(inset, inset, inset, inset)
+        layout.setSpacing(tokens.SPACE_3)
+        title = QLabel(title_text)
+        title.setProperty("role", "blockTitle")
+        layout.addWidget(title)
+        return card, layout
 
     @staticmethod
     def _clear_layout(layout) -> None:
@@ -445,14 +463,26 @@ class DailyStatsScreen(QWidget):
         self._hourly_chart.set_values(
             report_service.sales_by_hour(self._conn, self._selected_date)
         )
+        # Amber only for the CURRENT hour, and only when looking at today.
+        if self._selected_date == report_service.today_business_date(self._conn):
+            self._hourly_chart.set_highlight_hour(to_cairo(utc_now()).hour)
+        else:
+            self._hourly_chart.set_highlight_hour(None)
 
         self._clear_layout(self._top_items_layout)
         top_items = report.top_items_by_qty[:_TOP_ITEMS_LIMIT]
         if not top_items:
-            self._top_items_layout.addWidget(QLabel(ar.REPORTS_EMPTY_STATE))
+            empty = QLabel(ar.REPORTS_EMPTY_STATE)
+            empty.setProperty("role", "bodySecondary")
+            self._top_items_layout.addWidget(empty)
+        top_revenue = max((item.revenue_piasters for item in top_items), default=0) or 1
         for item in top_items:
+            # Same BarRow as the category split: name, bar by revenue, "qty × amount".
             self._top_items_layout.addWidget(
-                QLabel("{0} — {1} — {2}".format(item.name, item.qty, format_egp(item.revenue_piasters)))
+                _build_bar_row(
+                    item.name, "{0} × {1}".format(item.qty, format_egp(item.revenue_piasters)),
+                    item.revenue_piasters / top_revenue,
+                )
             )
 
         self._clear_layout(self._category_layout)

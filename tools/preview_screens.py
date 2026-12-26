@@ -99,6 +99,9 @@ def _seed(conn) -> dict:
     coffee_id = products_repo.create_product(conn, drinks_id, "قهوة تركي", "", 2500)
     products_repo.create_product(conn, drinks_id, "كابتشينو", "", 3500)
     products_repo.create_product(conn, drinks_id, "اسم منتج طويل جدًا جدًا يتجاوز العرض المتاح للبطاقة", "", 4000)
+    longest_id = products_repo.create_product(conn, drinks_id, "آيس أمريكان كوفي حليب", "Iced American Coffee Milk", 4500)
+    conn.execute("UPDATE products SET needs_price_review = 1 WHERE id = ?", (longest_id,))
+    conn.commit()
     addon_group = addons_repo.create_group(conn, "الحجم")
     addons_repo.create_addon(conn, addon_group, "كبير", 500)
     addons_repo.set_product_addon_groups(conn, coffee_id, [addon_group])
@@ -316,7 +319,13 @@ def main() -> int:
     _try("tables_screen", lambda: TablesScreen(conn, owner))
     _try("playstation_screen", lambda: PlaystationScreen(conn, owner))
     _try("playstation_prepaid_expired", lambda: _ps_prepaid_pages(conn, owner))
+    # The artificial 60-character product (for the POS card preview) would
+    # dominate the menu table widths; hide it for this one screen.
+    conn.execute("UPDATE products SET is_active = 0 WHERE name_ar LIKE 'اسم منتج طويل%'")
+    conn.commit()
     _try("menu_screen", lambda: MenuScreen(conn, owner))
+    conn.execute("UPDATE products SET is_active = 1 WHERE name_ar LIKE 'اسم منتج طويل%'")
+    conn.commit()
     _try("expenses_screen", lambda: ExpensesScreen(conn, owner))
     _try("reports_screen", lambda: ReportsScreen(conn, owner))
     _try("sales_log_screen", lambda: SalesLogScreen(conn, owner))

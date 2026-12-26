@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 import webbrowser
 
-from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from derby.core.db import audit_repo
 from derby.core.i18n import ar
@@ -33,12 +33,22 @@ class UpdateCheckPanel(QWidget):
         self.reload()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, tokens.SPACE_4, 0, 0)
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        outer.addWidget(card)
+        outer.addStretch(1)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
         layout.setSpacing(tokens.SPACE_3)
+        title = QLabel(ar.SETTINGS_TAB_UPDATES)
+        title.setProperty("role", "blockTitle")
+        layout.addWidget(title)
 
         button_row = QHBoxLayout()
         self._check_button = QPushButton(ar.UPDATE_CHECK_BUTTON)
+        self._check_button.setProperty("variant", "primary")
         self._check_button.clicked.connect(self._on_check_clicked)
         button_row.addWidget(self._check_button)
 
@@ -46,6 +56,7 @@ class UpdateCheckPanel(QWidget):
         self._open_download_button.clicked.connect(self._on_open_download_clicked)
         self._open_download_button.hide()
         button_row.addWidget(self._open_download_button)
+        button_row.addStretch(1)
 
         layout.addLayout(button_row)
 

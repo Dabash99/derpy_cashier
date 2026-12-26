@@ -83,6 +83,14 @@ def build_stylesheet() -> str:
         border: 1px solid {border_secondary};
     }}
 
+    /* Disabled wins over every variant fill (Figma Button / Disabled). */
+    QPushButton[variant="primary"]:disabled, QPushButton[variant="secondary"]:disabled,
+    QPushButton[variant="danger"]:disabled, QPushButton[danger="true"]:disabled {{
+        background-color: {disabled_fill};
+        color: {text_tertiary};
+        border: 1px solid {border_secondary};
+    }}
+
     QPushButton[variant="primary"] {{
         background-color: {primary_fill};
         color: {primary_text};
@@ -331,6 +339,12 @@ def build_stylesheet() -> str:
         font-weight: 700;
     }}
 
+    /* Small muted explanation under a title or a toggle (Caption-1). */
+    QLabel[role="captionMuted"] {{
+        color: {text_secondary};
+        font-size: {font_size_caption}px;
+    }}
+
     /* Secondary body text (footers, summaries). */
     QLabel[role="bodySecondary"] {{
         color: {text_secondary};
@@ -497,7 +511,7 @@ def build_stylesheet() -> str:
         background-color: {surface_page};
     }}
 
-    QPushButton[variant="chip"][selected="true"] {{
+    QPushButton[variant="chip"][selected="true"], QPushButton[variant="chip"]:checked {{
         background-color: {primary_fill};
         color: {primary_text};
         border: 1px solid {primary_fill};
@@ -540,6 +554,9 @@ def build_stylesheet() -> str:
     QCheckBox[variant="chip"]::indicator {{
         width: 0px;
         height: 0px;
+        border: none;
+        background: transparent;
+        image: none;
     }}
 
     QCheckBox[variant="chip"]:checked {{
@@ -981,6 +998,12 @@ def build_stylesheet() -> str:
         outline: 0;
     }}
 
+    /* A table drawn inside a card: the card already has the border. */
+    QTableWidget[embedded="true"] {{
+        border: none;
+        border-radius: 0px;
+    }}
+
     QHeaderView {{
         background-color: {sidebar_background};
         border: none;
@@ -1004,6 +1027,15 @@ def build_stylesheet() -> str:
         border-bottom: 1px solid {border_subtle};
     }}
 
+    /* Dense tables (menu products): 8px instead of 16px per side. */
+    QTableWidget[compactCells="true"]::item {{
+        padding: 0px {space_2}px;
+    }}
+
+    QTableWidget[compactCells="true"] QHeaderView::section {{
+        padding: 0px {space_2}px;
+    }}
+
     QTableWidget::item:selected, QTableView::item:selected {{
         background-color: {surface_secondary};
         color: {text_primary};
@@ -1013,6 +1045,28 @@ def build_stylesheet() -> str:
         background-color: {surface};
         border: 1px solid {surface_border};
         border-radius: {radius_md}px;
+    }}
+
+    /* Chips row (menu categories): each item is a Figma Chip. */
+    QListWidget[chips="true"] {{
+        border: none;
+        background: transparent;
+    }}
+
+    QListWidget[chips="true"]::item {{
+        min-height: 30px;
+        max-height: 30px;
+        padding: 0px {space_4}px;
+        border: 1px solid {border_primary};
+        border-radius: {radius_chip}px;
+        background-color: {surface};
+        font-weight: 600;
+    }}
+
+    QListWidget[chips="true"]::item:selected {{
+        background-color: {primary_fill};
+        color: {primary_text};
+        border: 1px solid {primary_fill};
     }}
 
     QListWidget::item {{

@@ -15,7 +15,8 @@ from PySide2.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -28,6 +29,7 @@ from PySide2.QtWidgets import (
 )
 
 from derby.core import audit_service
+from derby.core.components.field import LabeledField
 from derby.core.db import backup_log_repo, day_closures_repo, settings_repo
 from derby.core.i18n import ar
 from derby.core.integrations import whatsapp
@@ -52,85 +54,98 @@ class BackupClosingPanel(QWidget):
         self._build_ui()
         self.reload()
 
+    def _card(self, title: str, description: str):
+        card = QFrame()
+        card.setProperty("variant", "panel")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5, tokens.SPACE_5)
+        layout.setSpacing(tokens.SPACE_3)
+        title_label = QLabel(title)
+        title_label.setProperty("role", "blockTitle")
+        layout.addWidget(title_label)
+        if description:
+            hint = QLabel(description)
+            hint.setProperty("role", "captionMuted")
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+        return card, layout
+
     def _build_ui(self) -> None:
+        # Cards (title + one-line description, fixed-width fields in two
+        # columns), a sticky save bar that is live only after a change, and a
+        # separate "منطقة حساسة" card for the restore button.
+        self._loading = False
         page_layout = QVBoxLayout(self)
         page_layout.setContentsMargins(0, 0, 0, 0)
-        # Seven form rows + status + two action rows is taller than a
-        # short tab page can give it -- same squeeze-into-overlap bug as
-        # the sidebar and the recurring-templates panel, same fix.
+        page_layout.setSpacing(tokens.SPACE_3)
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget()
+        content.setProperty("variant", "plain")
         outer = QVBoxLayout(content)
-        outer.setContentsMargins(0, tokens.SPACE_4, 0, tokens.SPACE_6)
-        outer.setSpacing(tokens.SPACE_3)
-        form = QFormLayout()
-        outer.addLayout(form)
+        outer.setContentsMargins(0, tokens.SPACE_4, tokens.SPACE_2, tokens.SPACE_4)
+        outer.setSpacing(tokens.SPACE_4)
 
+        closing_card, closing_layout = self._card(ar.CLOSING_CARD_TITLE, ar.CLOSING_CARD_DESC)
         self._enable_checkbox = QCheckBox(ar.CLOSING_ENABLE_LABEL)
-        form.addRow(self._enable_checkbox)
-
+        closing_layout.addWidget(self._enable_checkbox)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(tokens.SPACE_3)
+        grid.setVerticalSpacing(tokens.SPACE_3)
+        grid.setColumnStretch(2, 1)
         self._keep_count_input = QSpinBox()
         self._keep_count_input.setRange(1, 365)
-        form.addRow(ar.CLOSING_KEEP_COUNT_LABEL, self._keep_count_input)
-
+        grid.addWidget(LabeledField(ar.CLOSING_KEEP_COUNT_LABEL, self._keep_count_input), 0, 0)
         self._monthly_keep_count_input = QSpinBox()
         self._monthly_keep_count_input.setRange(1, 60)
-        form.addRow(ar.CLOSING_MONTHLY_KEEP_COUNT_LABEL, self._monthly_keep_count_input)
-
+        grid.addWidget(LabeledField(ar.CLOSING_MONTHLY_KEEP_COUNT_LABEL, self._monthly_keep_count_input), 0, 1)
         self._warning_days_input = QSpinBox()
         self._warning_days_input.setRange(1, 30)
-        form.addRow(ar.CLOSING_WARNING_DAYS_LABEL, self._warning_days_input)
-
+        grid.addWidget(LabeledField(ar.CLOSING_WARNING_DAYS_LABEL, self._warning_days_input), 1, 0)
         self._auto_hours_input = QSpinBox()
         self._auto_hours_input.setRange(0, 24)
-        form.addRow(ar.CLOSING_AUTO_HOURS_LABEL, self._auto_hours_input)
-
+        grid.addWidget(LabeledField(ar.CLOSING_AUTO_HOURS_LABEL, self._auto_hours_input), 1, 1)
+        closing_layout.addLayout(grid)
         self._backup_on_exit_checkbox = QCheckBox(ar.CLOSING_BACKUP_ON_EXIT_LABEL)
-        form.addRow(self._backup_on_exit_checkbox)
+        closing_layout.addWidget(self._backup_on_exit_checkbox)
+        outer.addWidget(closing_card)
 
+        whatsapp_card, whatsapp_layout = self._card(ar.CLOSING_WHATSAPP_CARD_TITLE, ar.CLOSING_WHATSAPP_CARD_DESC)
+        whatsapp_row = QHBoxLayout()
+        whatsapp_row.setSpacing(tokens.SPACE_3)
         self._whatsapp_number_input = QLineEdit()
         self._whatsapp_number_input.textChanged.connect(self._update_whatsapp_hint)
-        form.addRow(ar.CLOSING_WHATSAPP_NUMBER_LABEL, self._whatsapp_number_input)
-        self._whatsapp_hint_label = QLabel("")
-        form.addRow("", self._whatsapp_hint_label)
-
+        whatsapp_row.addWidget(LabeledField(ar.CLOSING_WHATSAPP_NUMBER_LABEL, self._whatsapp_number_input))
         self._whatsapp_method_input = QComboBox()
         self._whatsapp_method_input.addItem(ar.CLOSING_WHATSAPP_METHOD_DESKTOP, whatsapp.METHOD_DESKTOP)
         self._whatsapp_method_input.addItem(ar.CLOSING_WHATSAPP_METHOD_BROWSER, whatsapp.METHOD_BROWSER)
         self._whatsapp_method_input.addItem(ar.CLOSING_WHATSAPP_METHOD_COPY, whatsapp.METHOD_COPY)
-        form.addRow(ar.CLOSING_WHATSAPP_METHOD_LABEL, self._whatsapp_method_input)
+        whatsapp_row.addWidget(LabeledField(ar.CLOSING_WHATSAPP_METHOD_LABEL, self._whatsapp_method_input))
+        whatsapp_row.addStretch(1)
+        whatsapp_layout.addLayout(whatsapp_row)
+        self._whatsapp_hint_label = QLabel("")
+        self._whatsapp_hint_label.setProperty("role", "captionMuted")
+        whatsapp_layout.addWidget(self._whatsapp_hint_label)
+        outer.addWidget(whatsapp_card)
 
+        folders_card, folders_layout = self._card(ar.CLOSING_FOLDERS_CARD_TITLE, ar.CLOSING_FOLDERS_CARD_DESC)
         self._primary_input, primary_row = self._build_folder_row()
-        form.addRow(ar.CLOSING_BACKUP_PRIMARY_LABEL, primary_row)
+        folders_layout.addWidget(LabeledField(ar.CLOSING_BACKUP_PRIMARY_LABEL, primary_row, width=0))
         self._secondary_input, secondary_row = self._build_folder_row()
-        form.addRow(ar.CLOSING_BACKUP_SECONDARY_LABEL, secondary_row)
-
+        folders_layout.addWidget(LabeledField(ar.CLOSING_BACKUP_SECONDARY_LABEL, secondary_row, width=0))
         self._same_drive_label = QLabel("")
         self._same_drive_label.setProperty("role", "error")
-        outer.addWidget(self._same_drive_label)
+        folders_layout.addWidget(self._same_drive_label)
+        outer.addWidget(folders_card)
 
-        self._error_label = QLabel("")
-        self._error_label.setProperty("role", "error")
-        self._error_label.setWordWrap(True)
-        outer.addWidget(self._error_label)
-
-        save_button = QPushButton(ar.GENERIC_SAVE)
-        save_button.clicked.connect(self._on_save)
-        outer.addWidget(save_button)
-
-        outer.addWidget(QLabel(ar.CLOSING_STATUS_TITLE))
+        status_card, status_layout = self._card(ar.CLOSING_STATUS_TITLE, "")
         self._status_label = QLabel("")
         self._status_label.setWordWrap(True)
-        outer.addWidget(self._status_label)
-
-        # Six buttons in one row are wider than the content area at the
-        # 1366px minimum window (sidebar + padding), so they use two rows.
+        status_layout.addWidget(self._status_label)
         actions_row = QHBoxLayout()
         actions_row.setSpacing(tokens.SPACE_3)
-        actions_row_2 = QHBoxLayout()
-        actions_row_2.setSpacing(tokens.SPACE_3)
         self._backup_now_button = QPushButton(ar.CLOSING_BACKUP_NOW_BUTTON)
         self._backup_now_button.clicked.connect(self._on_backup_now)
         actions_row.addWidget(self._backup_now_button)
@@ -141,22 +156,67 @@ class BackupClosingPanel(QWidget):
         self._retry_secondary_button = QPushButton(ar.CLOSING_RETRY_SECONDARY_BUTTON)
         self._retry_secondary_button.clicked.connect(self._on_retry_secondary)
         actions_row.addWidget(self._retry_secondary_button)
-        restore_button = QPushButton(ar.CLOSING_RESTORE_BUTTON)
-        restore_button.clicked.connect(self._on_restore)
-        actions_row_2.addWidget(restore_button)
         list_button = QPushButton(ar.CLOSING_LIST_BUTTON)
         list_button.clicked.connect(self._on_open_list)
-        actions_row_2.addWidget(list_button)
+        actions_row.addWidget(list_button)
         backups_list_button = QPushButton(ar.CLOSING_BACKUPS_LIST_BUTTON)
         backups_list_button.clicked.connect(self._on_open_backups_list)
-        actions_row_2.addWidget(backups_list_button)
+        actions_row.addWidget(backups_list_button)
         actions_row.addStretch(1)
-        actions_row_2.addStretch(1)
-        outer.addLayout(actions_row)
-        outer.addLayout(actions_row_2)
+        status_layout.addLayout(actions_row)
+        outer.addWidget(status_card)
+
+        danger_card, danger_layout = self._card(ar.SENSITIVE_ZONE_TITLE, ar.CLOSING_RESTORE_CARD_DESC)
+        restore_button = QPushButton(ar.CLOSING_RESTORE_BUTTON)
+        restore_button.setProperty("danger", "true")
+        restore_button.clicked.connect(self._on_restore)
+        restore_row = QHBoxLayout()
+        restore_row.addWidget(restore_button)
+        restore_row.addStretch(1)
+        danger_layout.addLayout(restore_row)
+        outer.addWidget(danger_card)
+        outer.addStretch(1)
 
         scroll_area.setWidget(content)
-        page_layout.addWidget(scroll_area)
+        page_layout.addWidget(scroll_area, 1)
+
+        self._error_label = QLabel("")
+        self._error_label.setProperty("role", "error")
+        self._error_label.setWordWrap(True)
+        page_layout.addWidget(self._error_label)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(tokens.SPACE_3)
+        self._save_button = QPushButton(ar.GENERIC_SAVE)
+        self._save_button.setProperty("variant", "primary")
+        self._save_button.clicked.connect(self._on_save)
+        bar.addWidget(self._save_button)
+        self._revert_button = QPushButton(ar.SETTINGS_REVERT_BUTTON)
+        self._revert_button.clicked.connect(self.reload)
+        bar.addWidget(self._revert_button)
+        bar.addStretch(1)
+        page_layout.addLayout(bar)
+        self._connect_dirty_tracking()
+
+    def _connect_dirty_tracking(self) -> None:
+        for spin in (
+            self._keep_count_input, self._monthly_keep_count_input, self._warning_days_input, self._auto_hours_input,
+        ):
+            spin.valueChanged.connect(self._mark_dirty)
+        for box in (self._enable_checkbox, self._backup_on_exit_checkbox):
+            box.toggled.connect(self._mark_dirty)
+        for edit in (self._whatsapp_number_input, self._primary_input, self._secondary_input):
+            edit.textChanged.connect(self._mark_dirty)
+        self._whatsapp_method_input.currentIndexChanged.connect(self._mark_dirty)
+        self._set_dirty(False)
+
+    def _mark_dirty(self, *_args) -> None:
+        if not self._loading:
+            self._set_dirty(True)
+
+    def _set_dirty(self, dirty: bool) -> None:
+        self._save_button.setEnabled(dirty)
+        self._revert_button.setEnabled(dirty)
 
     def _build_folder_row(self):
         row_widget = QWidget()
@@ -203,6 +263,14 @@ class BackupClosingPanel(QWidget):
     # --- load / save settings -----------------------------------------
 
     def reload(self) -> None:
+        self._loading = True
+        try:
+            self._reload_values()
+        finally:
+            self._loading = False
+        self._set_dirty(False)
+
+    def _reload_values(self) -> None:
         values = settings_repo.get_all(self._conn)
         self._enable_checkbox.setChecked(values["closing_enabled"] == "1")
         self._keep_count_input.setValue(int(values["backup_keep_count"]))
@@ -268,6 +336,7 @@ class BackupClosingPanel(QWidget):
                 details=changed,
             )
         self._error_label.setText("")
+        self._set_dirty(False)
 
     # --- actions (all via ClosingWorker) --------------------------------
 

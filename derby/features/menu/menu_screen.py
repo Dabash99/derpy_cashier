@@ -112,12 +112,11 @@ class MenuScreen(QWidget):
 
         outer.addLayout(toolbar)
 
-        body = QHBoxLayout()
+        body = QVBoxLayout()
         body.setSpacing(tokens.SPACE_4)
         self._categories_panel = CategoriesPanel(self._conn, self._user)
         self._categories_panel.selection_changed.connect(self._on_category_selected)
         self._categories_panel.categories_changed.connect(self._reload_products)
-        self._categories_panel.setFixedWidth(tokens.MENU_CATEGORIES_WIDTH)
         body.addWidget(self._categories_panel)
 
 

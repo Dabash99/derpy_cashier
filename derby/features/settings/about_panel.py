@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 from PySide2.QtCore import Qt
-from PySide2.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide2.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 import derby
 from derby.core.i18n import ar
@@ -59,7 +59,11 @@ class AboutPanel(QWidget):
 
         open_logs_button = QPushButton(ar.SETTINGS_OPEN_LOGS_FOLDER_BUTTON)
         open_logs_button.clicked.connect(self._on_open_logs_folder)
-        layout.addWidget(open_logs_button)
+        logs_row = QHBoxLayout()
+        logs_row.addStretch(1)
+        logs_row.addWidget(open_logs_button)
+        logs_row.addStretch(1)
+        layout.addLayout(logs_row)
 
         layout.addStretch(1)
 
